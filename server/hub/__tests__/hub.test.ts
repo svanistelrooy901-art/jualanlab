@@ -250,7 +250,7 @@ describe('pages', () => {
   });
 
   it('"Mula Percuma" on both apps, always: JualanLab has no pre-launch gate any more', async () => {
-    const startFree = (page: string) => [...page.matchAll(/<a class="btn(?: sm)?" href="([^"]+)"><span lang="ms">Mula Percuma<\/span>/g)].map((m) => m[1]);
+    const startFree = (page: string) => [...page.matchAll(/<a class="btn(?: sm)?" href="([^"]+)" data-try="[a-z]+"><span lang="ms">Mula Percuma<\/span>/g)].map((m) => m[1]);
     const w = await makeHub({ apps: { ...CONFIG.apps, untunglab: { ...CONFIG.apps.untunglab, tryUrl: 'https://beli.untunglab.space/mula' } } });
     expect(startFree((await w.call('GET', '/')).body)).toEqual([
       'https://beli.untunglab.space/mula', 'https://jualan.untunglab.space', 'https://beli.untunglab.space/mula', 'https://jualan.untunglab.space',
@@ -261,7 +261,7 @@ describe('pages', () => {
     const page = (await (await makeHub()).call('GET', '/')).body;
     const hero = (p: string) => p.slice(p.indexOf('id="percuma"'), p.indexOf('class="apps"'));
     expect(hero(page)).toContain('percuma sebulan.');
-    expect(hero(page)).toContain('<a class="btn" href="https://jualan.untunglab.space"><span lang="ms">Mula percuma 1 bulan</span>');
+    expect(hero(page)).toContain('<a class="btn" href="https://jualan.untunglab.space" data-try="jualanlab"><span lang="ms">Mula percuma 1 bulan</span>');
     expect(hero(page)).not.toContain('data-waitlist');
   });
 

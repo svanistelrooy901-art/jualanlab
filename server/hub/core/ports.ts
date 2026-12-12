@@ -1,5 +1,6 @@
 /** What the smeLab account service needs from the outside world, so its core runs the same on Workers and in tests. */
 import type { GoogleVerifier, ToyyibClient } from '../../core/ports';
+import type { MetaConversions } from './meta';
 
 export type AppId = 'untunglab' | 'jualanlab';
 export const APPS: readonly AppId[] = ['untunglab', 'jualanlab'];
@@ -60,6 +61,8 @@ export interface Order {
   receiptSentAt: string | null;
   /** The `?src=` tag the buyer arrived with (a-z, 0-9, _ or -, up to 20); null when none. */
   source?: string | null;
+  /** A-17: the buyer's Meta cookies, browser and address at checkout (JSON), only while the Pixel is on; null otherwise. */
+  adContext?: string | null;
 }
 
 export interface LoginCode {
@@ -177,6 +180,8 @@ export interface HubDeps {
   google: GoogleVerifier;
   toyyib: ToyyibClient | null;
   untungLab: UntungLabAdmin | null;
+  /** A-17: server-side Purchase events for Meta ads. Null: off. */
+  meta?: MetaConversions | null;
   config: HubConfig;
   now: () => Date;
   randomBytes: (n: number) => Uint8Array;
@@ -229,4 +234,6 @@ export interface HubConfig {
   adminToken?: string;
   /** Pages allowed to call the admin API from a browser (CORS), e.g. https://beli.untunglab.space */
   adminOrigins?: string[];
+  /** A-17: the Meta Pixel ID (digits) for the sales page. Empty or unset: no Pixel and no Meta address in the page CSP. */
+  metaPixelId?: string;
 }

@@ -131,9 +131,9 @@ export class SqlHubStore implements HubStore {
   }
 
   async createOrder(o: Order) {
-    await this.db.prepare(`INSERT INTO orders (id, account_id, item, price_kind, amount_sen, name, phone, email, status, bill_code, ul_code, created_at, paid_at, receipt_sent_at, source)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind(o.id, o.accountId, o.item, o.priceKind, o.amountSen, o.name, o.phone, o.email, o.status, o.billCode, o.ulCode, o.createdAt, o.paidAt, o.receiptSentAt, o.source ?? null).run();
+    await this.db.prepare(`INSERT INTO orders (id, account_id, item, price_kind, amount_sen, name, phone, email, status, bill_code, ul_code, created_at, paid_at, receipt_sent_at, source, ad_context)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(o.id, o.accountId, o.item, o.priceKind, o.amountSen, o.name, o.phone, o.email, o.status, o.billCode, o.ulCode, o.createdAt, o.paidAt, o.receiptSentAt, o.source ?? null, o.adContext ?? null).run();
   }
   async getOrder(id: string) {
     const r = await this.db.prepare('SELECT * FROM orders WHERE id = ?').bind(id).first<Row>();
@@ -246,5 +246,6 @@ function orderRow(r: Row): Order {
     amountSen: Number(r.amount_sen), name: r.name as string, phone: r.phone as string, email: r.email as string, status: r.status as Order['status'],
     billCode: r.bill_code as string, ulCode: (r.ul_code as string | null) ?? null, createdAt: r.created_at as string, paidAt: (r.paid_at as string | null) ?? null,
     receiptSentAt: (r.receipt_sent_at as string | null) ?? null, source: (r.source as string | null) ?? null,
+    adContext: (r.ad_context as string | null) ?? null,
   };
 }

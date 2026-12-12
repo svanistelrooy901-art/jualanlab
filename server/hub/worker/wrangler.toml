@@ -43,9 +43,12 @@ TOYYIB_CATEGORY = "3x368dnb"
 UNTUNGLAB_API = "https://beli.untunglab.space"
 # The UntungLab admin page may call this Worker's /api/admin/* (own token, own data). Off until the ADMIN_TOKEN secret is set.
 ADMIN_ORIGINS = "https://beli.untunglab.space"
+# A-17: Meta Pixel ID from Meta Events Manager (digits; public). Empty = no Pixel on the pages and no Conversions API.
+META_PIXEL_ID = ""
 
 # Secrets (never in this file), pushed by CI from the repository secrets:
 #   BREVO_API_KEY, CODE_PEPPER, TOYYIB_SECRET, UNTUNGLAB_ADMIN_TOKEN, ADMIN_TOKEN, COMP_EMAILS
+#   META_CAPI_TOKEN (optional, A-17: Conversions API token; needs META_PIXEL_ID too)
 
 [[routes]]
 pattern = "smelab.untunglab.space"

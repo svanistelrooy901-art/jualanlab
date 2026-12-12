@@ -6,6 +6,7 @@
 import { base64url, safeEqual, sha256Hex, sixDigitCode } from '../../core/crypto';
 import { md5 } from '../../core/md5';
 import { normaliseUlCode } from '../../core/untunglab';
+import { adContextFrom, pixelLoader, PIXEL_ID_RE } from './meta';
 import { offerFor, ITEMS, productsOf, type Offer } from './offers';
 import { accountPage, checkoutPage, donePage, legalPage, salesPage, signInPage, HUB_JS, type Lang } from './pages';
 import { APPS, type Account, type AppId, type ClaimPeriod, type Entitlement, type HubDeps, type Item, type Order, type Product, type RenewalClaim } from './ports';
@@ -48,10 +49,14 @@ class HttpError extends Error {
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 
-/** Pages: scripts only from this origin; Google's sign-in button when it is on. */
-const PAGE_CSP =
-  "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; " +
-  "img-src 'self' data: https:; connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'";
+/**
+ * Pages: scripts only from this origin; Google's sign-in button when it is on; Meta's Pixel script and its
+ * endpoint only while a Pixel ID is set (A-17).
+ */
+const pageCsp = (pixel: boolean) =>
+  `default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client${pixel ? ' https://connect.facebook.net' : ''}; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; ` +
+  `img-src 'self' data: https:; connect-src 'self' https://accounts.google.com/gsi/${pixel ? ' https://www.facebook.com https://connect.facebook.net' : ''}; frame-src https://accounts.google.com/gsi/; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'`;
+const PAGE_CSP = pageCsp(false);
 
 const html = (body: string, headers: Record<string, string> = {}) =>
   new Response(body, {
@@ -68,6 +73,9 @@ export function createHub(d: HubDeps) {
   const cfg = d.config;
   const base = cfg.publicBaseUrl.replace(/\/+$/, '');
   const iso = (msFromNow = 0) => new Date(d.now().getTime() + msFromNow).toISOString();
+  /** A-17: the Meta Pixel, only with a well-formed ID. */
+  const pixelId = cfg.metaPixelId && PIXEL_ID_RE.test(cfg.metaPixelId) ? cfg.metaPixelId : '';
+  const htmlPage = (body: string, headers: Record<string, string> = {}) => html(body, { 'content-security-policy': pageCsp(!!pixelId), ...headers });
 
   // ---------- sessions ----------
 
@@ -357,6 +365,14 @@ export function createHub(d: HubDeps) {
       const e = (await d.store.listEntitlements(order.accountId)).find((x) => x.product === 'untunglab' && !x.revokedAt);
       if (e && !e.ulCode) await d.store.setEntitlementUlCode(e.id, ulCode);
     }
+    // A-17: one server-side Purchase for Meta, from the call that marked the order paid (never repeated).
+    if (first && d.meta) {
+      try {
+        await d.meta.purchase(order, `${base}/beli/selesai`);
+      } catch (e) {
+        console.error('Meta Conversions API failed', e);
+      }
+    }
     if (!order.receiptSentAt && settled) {
       try {
         await d.mailer.sendReceipt(order.email, { name: order.name, item: order.item, amountSen: order.amountSen, orderId: order.id, ulCode, baseUrl: base, jualanLabOpen: true });
@@ -536,12 +552,12 @@ export function createHub(d: HubDeps) {
     if (path.startsWith('/api/admin/')) return adminRoute(req, path);
     try {
       if (req.method === 'GET' || req.method === 'HEAD') {
-        if (path === '/hub.js') return new Response(HUB_JS, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300' } });
+        if (path === '/hub.js') return new Response(pixelLoader(pixelId) + HUB_JS, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300' } });
         if (path === '/') {
           const c = await current(req);
           const src = (url.searchParams.get('src') ?? '').trim().toLowerCase();
           const keep: Record<string, string> = SRC_RE.test(src) ? { 'set-cookie': `${SRC_COOKIE}=${src}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SRC_DAYS * 86400}${cfg.secureCookies ? '; Secure' : ''}` } : {};
-          return html(salesPage({ lang: langOf(req), account: c?.account ?? null, offer: (await offersFor(c?.account ?? null)).untunglab, cfg }), keep);
+          return htmlPage(salesPage({ lang: langOf(req), account: c?.account ?? null, offer: (await offersFor(c?.account ?? null)).untunglab, cfg }), keep);
         }
         if (path === '/masuk') return await signInRoute(req, url);
         if (path === '/akaun') {
@@ -550,7 +566,7 @@ export function createHub(d: HubDeps) {
           await pickUpUntungLabLicence(c.account);
           const entitlements = await d.store.listEntitlements(c.account.id);
           const claims = await d.store.listClaimsForAccount(c.account.id);
-          return html(accountPage({
+          return htmlPage(accountPage({
             lang: langOf(req), account: c.account, products: [...(await owned(c.account))], complimentary: complimentary(c.account),
             entitlements, orders: await d.store.listOrders(c.account.id), cfg,
             jlEntitlement: entitlements.find((e) => e.product === 'jualanlab' && !e.revokedAt) ?? null,
@@ -563,11 +579,11 @@ export function createHub(d: HubDeps) {
           if (!item || !ITEMS.includes(item)) return redirect('/#harga');
           const c = await current(req);
           if (!c) return redirect(`/masuk?next=${encodeURIComponent(`/beli?item=${item}`)}`);
-          return html(checkoutPage({ lang: langOf(req), account: c.account, item, offer: (await offersFor(c.account))[item], buyingOpen: !!d.toyyib }));
+          return htmlPage(checkoutPage({ lang: langOf(req), account: c.account, item, offer: (await offersFor(c.account))[item], buyingOpen: !!d.toyyib }));
         }
-        if (path === '/beli/selesai') return html(donePage({ lang: langOf(req), orderId: url.searchParams.get('order') ?? '', cfg }));
-        if (path === '/privasi') return html(legalPage({ lang: langOf(req), doc: 'privacy' }));
-        if (path === '/terma') return html(legalPage({ lang: langOf(req), doc: 'terms' }));
+        if (path === '/beli/selesai') return htmlPage(donePage({ lang: langOf(req), orderId: url.searchParams.get('order') ?? '', cfg }));
+        if (path === '/privasi') return htmlPage(legalPage({ lang: langOf(req), doc: 'privacy' }));
+        if (path === '/terma') return htmlPage(legalPage({ lang: langOf(req), doc: 'terms' }));
         if (path === '/api/config') return json(200, { googleClientId: cfg.googleClientId || null, devMode: cfg.devMode });
         if (path === '/api/me') {
           const c = await requireAccount(req);
@@ -650,6 +666,7 @@ export function createHub(d: HubDeps) {
             id, accountId: c.account.id, item, priceKind: offer.kind, amountSen: offer.amountSen, name, phone, email: c.account.email,
             status: 'pending', billCode: bill.billCode, ulCode: null, createdAt: iso(), paidAt: null, receiptSentAt: null,
             source: SRC_RE.test(readCookie(req, SRC_COOKIE) ?? '') ? readCookie(req, SRC_COOKIE) : null,
+            adContext: pixelId ? JSON.stringify(adContextFrom((k) => readCookie(req, k), req.headers.get('user-agent'), req.headers.get('cf-connecting-ip'))) : null,
           });
           return json(200, { orderId: id, payUrl: bill.payUrl, amountSen: offer.amountSen });
         }
@@ -723,16 +740,16 @@ export function createHub(d: HubDeps) {
     const lang = langOf(req);
     const p = url.searchParams;
     const target = p.has('app') ? appFor(p.get('app'), p.get('redirect_uri')) : null;
-    if (p.has('app') && !target) return html(signInPage({ lang, error: 'bad_app', cfg }));
+    if (p.has('app') && !target) return htmlPage(signInPage({ lang, error: 'bad_app', cfg }));
     const state = p.get('state') ?? '';
-    if (target && !STATE_RE.test(state)) return html(signInPage({ lang, error: 'bad_app', cfg }));
+    if (target && !STATE_RE.test(state)) return htmlPage(signInPage({ lang, error: 'bad_app', cfg }));
     const c = await current(req);
     const choose = p.get('pilih') === '1';
     if (c && !choose) {
       if (target) return redirect(await backToApp(c.account.id, target, state), c.refreshCookie ? { 'set-cookie': c.refreshCookie } : {});
       return redirect(safeNext(p.get('next')));
     }
-    return html(signInPage({ lang, cfg, app: target?.app ?? null, signedInAs: c?.account.email ?? null }));
+    return htmlPage(signInPage({ lang, cfg, app: target?.app ?? null, signedInAs: c?.account.email ?? null }));
   }
 
   async function callback(req: Request): Promise<Response> {

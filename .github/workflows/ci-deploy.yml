@@ -72,8 +72,9 @@ jobs:
           ADMIN_TOKEN: ${{ secrets.SMELAB_ADMIN_TOKEN }}
           COMP_EMAILS: ${{ secrets.COMP_EMAILS }}
           TESTER_EMAILS: ${{ secrets.TESTER_EMAILS }}
+          META_CAPI_TOKEN: ${{ secrets.META_CAPI_TOKEN }}
         run: |
-          for name in BREVO_API_KEY CODE_PEPPER TOYYIB_SECRET UNTUNGLAB_ADMIN_TOKEN ADMIN_TOKEN COMP_EMAILS TESTER_EMAILS; do
+          for name in BREVO_API_KEY CODE_PEPPER TOYYIB_SECRET UNTUNGLAB_ADMIN_TOKEN ADMIN_TOKEN COMP_EMAILS TESTER_EMAILS META_CAPI_TOKEN; do
             if [ -n "${!name}" ]; then printf '%s' "${!name}" | npx wrangler secret put "$name"; else echo "$name not set (optional)"; fi
           done
       - if: env.HAS_TOKEN == 'true'

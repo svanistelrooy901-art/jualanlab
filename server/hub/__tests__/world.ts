@@ -2,6 +2,7 @@
 import { migrate, sqliteD1 } from '../../core/__tests__/sqlite';
 import type { GoogleIdentity, ToyyibClient } from '../../core/ports';
 import { createHub } from '../core/api';
+import type { MetaConversions } from '../core/meta';
 import type { HubConfig } from '../core/ports';
 import { SqlHubStore } from '../core/store';
 
@@ -35,7 +36,7 @@ export const CONFIG: HubConfig = {
   },
 };
 
-export async function makeHub(over: Partial<HubConfig> = {}) {
+export async function makeHub(over: Partial<HubConfig> = {}, extra: { meta?: MetaConversions } = {}) {
   const d1 = sqliteD1();
   await migrate(d1, undefined, new URL('../migrations/', import.meta.url));
   const store = new SqlHubStore(d1);
@@ -97,6 +98,7 @@ export async function makeHub(over: Partial<HubConfig> = {}) {
         return code;
       },
     },
+    meta: extra.meta ?? null,
     config: { ...CONFIG, ...over },
     now: () => new Date(clock),
     randomBytes: (n) => Uint8Array.from({ length: n }, () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) & 0xff),

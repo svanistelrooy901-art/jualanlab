@@ -35,6 +35,7 @@ Optional repository secrets (each one is pushed to the Worker only when set):
 | `SMELAB_ADMIN_TOKEN` | smeLab's admin API for the UntungLab admin page (A-15). A long random text, different from the other admin tokens. Pushed to the smeLab Worker as `ADMIN_TOKEN`. Without it the API is off. |
 | `JUALANLAB_ADMIN_TOKEN` | The same for JualanLab (pushed to its Worker as `ADMIN_TOKEN`). Another long random text. |
 | `COMP_EMAILS` | Comma-separated emails that own every smeLab app free (owner, testers) |
+| `META_CAPI_TOKEN` | Meta Conversions API (A-17): a server-side Purchase for every paid smeLab order. From Meta Events Manager → the Pixel → Settings → Conversions API → Generate access token. Works only with `META_PIXEL_ID` set in `server/hub/worker/wrangler.toml` (the Pixel ID is public, so it is a var, not a secret). |
 
 With those set, every push to `main` applies new migrations to both databases and deploys smeLab, then JualanLab.
 Steps 1, 2 and 4 below still apply; step 3 is replaced by the secrets.

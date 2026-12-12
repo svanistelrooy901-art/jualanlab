@@ -22,7 +22,7 @@ export const CONTACT_EMAIL = 'admin@digitalsambal.space';
 export const PRIVACY: Record<'ms' | 'en', LegalDoc> = {
   ms: {
     title: 'Notis Privasi',
-    updated: 'Dikemas kini 22 Oktober 2026',
+    updated: 'Dikemas kini 17 Disember 2026',
     intro:
       'smeLab ialah suite aplikasi untuk peniaga makanan oleh Digital Sambal: UntungLab, JualanLab dan aplikasi lain yang akan datang. Notis ini menerangkan data peribadi yang kami kumpul, sebab kami gunakannya, dengan siapa ia dikongsi dan hak anda di bawah Akta Perlindungan Data Peribadi 2010.',
     sections: [
@@ -64,6 +64,7 @@ export const PRIVACY: Record<'ms' | 'en', LegalDoc> = {
           'Brevo: menghantar kod log masuk, resit dan kod lesen melalui emel.',
           'ToyyibPay: bayaran FPX.',
           'Google: hanya jika anda memilih log masuk dengan Google.',
+          'Meta (Facebook): mengukur iklan kami, dari halaman jualan smeLab sahaja.',
         ],
         paragraphs: ['Kami juga akan mendedahkan data jika dikehendaki oleh undang-undang.'],
       },
@@ -86,7 +87,7 @@ export const PRIVACY: Record<'ms' | 'en', LegalDoc> = {
       {
         heading: 'Kuki dan storan telefon',
         paragraphs: [
-          'Kami menggunakan kuki untuk memastikan anda kekal log masuk. Satu kuki kecil mengingati pautan yang membawa anda ke sini (contohnya "fb") selama 30 hari, hanya untuk melihat siaran mana yang membawa pembeli; ia tidak mengenal pasti anda. Tiada kuki penjejakan atau iklan. Aplikasi menyimpan data dalam telefon supaya ia boleh berfungsi tanpa internet.',
+          'Kami menggunakan kuki untuk memastikan anda kekal log masuk. Satu kuki kecil mengingati pautan yang membawa anda ke sini (contohnya "fb") selama 30 hari, hanya untuk melihat siaran mana yang membawa pembeli; ia tidak mengenal pasti anda. Halaman jualan smeLab juga menggunakan Meta Pixel (kuki iklan Meta) untuk mengukur iklan Facebook dan Instagram kami: Meta menerima lawatan halaman, klik Mula Percuma dan pembelian, dan bagi pembelian juga emel dan nombor telefon dalam bentuk hash (bukan teks asal), pelayar dan alamat IP anda. Aplikasi UntungLab dan JualanLab sendiri tiada kuki penjejakan atau iklan. Aplikasi menyimpan data dalam telefon supaya ia boleh berfungsi tanpa internet.',
         ],
       },
       {
@@ -97,7 +98,7 @@ export const PRIVACY: Record<'ms' | 'en', LegalDoc> = {
   },
   en: {
     title: 'Privacy Notice',
-    updated: 'Updated 22 October 2026',
+    updated: 'Updated 17 December 2026',
     intro:
       'smeLab is a suite of apps for food businesses by Digital Sambal: UntungLab, JualanLab and more to come. This notice explains what personal data we collect, why we use it, who it is shared with and your rights under the Personal Data Protection Act 2010.',
     sections: [
@@ -139,6 +140,7 @@ export const PRIVACY: Record<'ms' | 'en', LegalDoc> = {
           'Brevo: sends sign-in codes, receipts and licence codes by email.',
           'ToyyibPay: FPX payments.',
           'Google: only if you choose to sign in with Google.',
+          'Meta (Facebook): measures our ads, from the smeLab sales page only.',
         ],
         paragraphs: ['We will also disclose data where the law requires it.'],
       },
@@ -160,7 +162,7 @@ export const PRIVACY: Record<'ms' | 'en', LegalDoc> = {
       },
       {
         heading: 'Cookies and phone storage',
-        paragraphs: ['We use cookies to keep you signed in. One small cookie remembers the link that brought you here (for example "fb") for 30 days, only to see which posts bring buyers; it does not identify you. No tracking or advertising cookies. The apps keep data on the phone so they work without internet.'],
+        paragraphs: ['We use cookies to keep you signed in. One small cookie remembers the link that brought you here (for example "fb") for 30 days, only to see which posts bring buyers; it does not identify you. The smeLab sales page also uses the Meta Pixel (Meta advertising cookies) to measure our Facebook and Instagram ads: Meta receives page visits, Start Free clicks and purchases, and for a purchase also your email and phone number in hashed form (not the plain text), your browser and your IP address. The UntungLab and JualanLab apps themselves have no tracking or advertising cookies. The apps keep data on the phone so they work without internet.'],
       },
       {
         heading: 'Changes and contact',

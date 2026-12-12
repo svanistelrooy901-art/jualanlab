@@ -206,7 +206,8 @@ export function salesPage(p: SalesPageInput): string {
   // "Mula Percuma": UntungLab's free version (through its click counter when set); JualanLab's free month.
   const ulTry = esc(cfg.apps.untunglab.tryUrl || cfg.apps.untunglab.url);
   const jlTry = esc(cfg.apps.jualanlab.tryUrl || cfg.apps.jualanlab.url);
-  const startFree = (href: string) => `<a class="btn sm" href="${href}">${L('Mula Percuma', 'Start Free')}</a>`;
+  // data-try: the Pixel's MulaPercuma event (A-17).
+  const startFree = (href: string, app: string) => `<a class="btn sm" href="${href}" data-try="${app}">${L('Mula Percuma', 'Start Free')}</a>`;
   const app = (id: string, nameM: string, nameE: string, pill: string, dM: string, dE: string, foot: string) =>
     `<div class="app" id="app-${id}"><div class="h">${APP_ICON[id]}<h3>${L(nameM, nameE)}</h3></div>${pill}<p>${L(dM, dE)}</p>${foot}</div>`;
   const notify = (id: string) =>
@@ -223,12 +224,12 @@ export function salesPage(p: SalesPageInput): string {
    <li>${L('Kedai online: pesanan dan pra-tempahan', 'Online store: orders and pre-orders')}</li>
    <li>${L('Mod Bazar dan Duit ikut sampul', 'Bazaar Mode and Money Envelopes')}</li>
   </ul>
-  <div class="cta"><a class="btn" href="${jlTry}">${L('Mula percuma 1 bulan', 'Start your free month')}</a><a class="btn ghost" href="#jualanlab">${L('Lihat JualanLab', 'See JualanLab')}</a></div>
+  <div class="cta"><a class="btn" href="${jlTry}" data-try="jualanlab">${L('Mula percuma 1 bulan', 'Start your free month')}</a><a class="btn ghost" href="#jualanlab">${L('Lihat JualanLab', 'See JualanLab')}</a></div>
   <p class="fine">${L(`Selepas 30 hari: langganan ${rm(cfg.prices.jualanlab.yearSen)} setahun atau ${rm(cfg.prices.jualanlab.quarterSen)} suku tahun, untuk kaunter dengan semua item dan kedai online sekali. Bayar sendiri melalui pindahan bank; tiada caj automatik. Atau teruskan pelan Free (kaunter, 10 item, tiada kedai online). Jualan dan data anda kekal.`, `After 30 days: a subscription at ${rm(cfg.prices.jualanlab.yearSen)} a year or ${rm(cfg.prices.jualanlab.quarterSen)} a quarter, for the counter with every item and the online store together. You pay yourself by bank transfer; no automatic charge. Or stay on the Free plan (counter, 10 items, no online store). Your sales and data stay.`)}</p>
  </div>
  <div class="apps">
-  ${app('untunglab', 'UntungLab', 'UntungLab', `<span class="pill on">${L('Tersedia', 'Available')}</span>`, 'Kos sebenar setiap menu dan harga yang patut dijual.', 'The real cost of every item and the price to charge.', `<div class="acts">${startFree(ulTry)}<a class="go" href="#untunglab">${L('Lihat UntungLab', 'See UntungLab')} →</a></div>`)}
-  ${app('jualanlab', 'JualanLab', 'JualanLab', `<span class="pill on">${L('Tersedia', 'Available')}</span>`, 'Kaunter jualan yang tahu untung setiap item.', 'A sales counter that knows the profit on every item.', `<div class="acts">${startFree(jlTry)}<a class="go" href="#jualanlab">${L('Lihat JualanLab', 'See JualanLab')} →</a></div>`)}
+  ${app('untunglab', 'UntungLab', 'UntungLab', `<span class="pill on">${L('Tersedia', 'Available')}</span>`, 'Kos sebenar setiap menu dan harga yang patut dijual.', 'The real cost of every item and the price to charge.', `<div class="acts">${startFree(ulTry, 'untunglab')}<a class="go" href="#untunglab">${L('Lihat UntungLab', 'See UntungLab')} →</a></div>`)}
+  ${app('jualanlab', 'JualanLab', 'JualanLab', `<span class="pill on">${L('Tersedia', 'Available')}</span>`, 'Kaunter jualan yang tahu untung setiap item.', 'A sales counter that knows the profit on every item.', `<div class="acts">${startFree(jlTry, 'jualanlab')}<a class="go" href="#jualanlab">${L('Lihat JualanLab', 'See JualanLab')} →</a></div>`)}
   ${app('promolab', 'PromoLab', 'PromoLab', `<span class="pill dev">${L('Dalam pembangunan', 'In development')}</span>`, 'Promosi dan pelanggan setia, disambung dengan jualan anda.', 'Promotions and loyal customers, linked to your sales.', notify('promolab'))}
   ${app('kiralab', 'KiraLab', 'KiraLab', `<span class="pill dev">${L('Dalam pembangunan', 'In development')}</span>`, 'Buku akaun ringkas, sedia untuk LHDN.', 'Simple bookkeeping, ready for LHDN.', notify('kiralab'))}
  </div>
@@ -250,7 +251,7 @@ export function salesPage(p: SalesPageInput): string {
  ${feat('ul', false, 'Bahan', 'Ingredients', 'Isi harga pek. Kos seunit keluar sendiri.', 'Enter the pack price. Unit cost appears by itself.', 'Beli butter 250 g RM12? UntungLab tahu itu RM48 sekilogram dan kira kosnya dalam resipi anda.', 'Bought 250 g of butter for RM12? UntungLab knows that is RM48 a kilo and works out its cost in your recipe.', 'ul-bahan.jpg', 'UntungLab: bahan')}
  ${feat('ul', true, 'Hasil', 'Results', 'Untung sebenar. Bukan tekaan.', 'Real profit. Not guesswork.', 'Kos sebenar, untung sebiji dan margin, dengan status jelas seperti Margin Sihat atau Menu Ini Rugi.', 'Real cost, profit per piece and margin, with clear statuses like Healthy Margin or This Item Loses Money.', 'ul-hasil.jpg', 'UntungLab: hasil')}
  ${feat('ul', false, 'Cadangan harga', 'Price suggestion', 'Pilih margin. Harga terus keluar.', 'Pick a margin. The price appears.', 'Nak untung 30% atau 40%? Satu ketikan dan UntungLab beritahu harga yang patut dijual.', 'Want 30% or 40%? One tap and UntungLab tells you the price to charge.', 'ul-cadangan.jpg', 'UntungLab: cadangan harga')}
- <div class="trybar"><a class="btn" href="${ulTry}">${L('Mula Percuma', 'Start Free')}</a><span class="muted small">${L('Data resipi dan harga kekal di telefon anda. Boleh digunakan tanpa internet.', 'Recipes and prices stay on your phone. Works without internet.')}</span></div>
+ <div class="trybar"><a class="btn" href="${ulTry}" data-try="untunglab">${L('Mula Percuma', 'Start Free')}</a><span class="muted small">${L('Data resipi dan harga kekal di telefon anda. Boleh digunakan tanpa internet.', 'Recipes and prices stay on your phone. Works without internet.')}</span></div>
 </div></section>
 
 <section class="jl" id="jualanlab"><div class="wrap">
@@ -261,7 +262,7 @@ export function salesPage(p: SalesPageInput): string {
  ${feat('jl', false, 'Mod Bazar', 'Bazaar Mode', 'Butang besar untuk bazar dan pasar malam.', 'Big buttons for bazaars and night markets.', 'Satu ketikan untuk setiap item dan bayaran. Berfungsi tanpa internet; jualan dihantar bila talian kembali.', 'One tap per item and per payment. Works without internet; sales are sent when the connection is back.', 'jl-bazar.jpg', 'JualanLab: Mod Bazar')}
  ${feat('jl', true, 'Resit', 'Receipts', 'Resit gambar terus ke WhatsApp.', 'Picture receipts straight to WhatsApp.', 'Kongsi resit yang kemas kepada pelanggan, dan muat turun jualan anda dalam CSV bila-bila masa.', 'Share a tidy receipt with your customer, and download your sales as CSV any time.', 'jl-resit.jpg', 'JualanLab: resit')}
  ${feat('jl', false, 'Kedai Online', 'Online store', 'Kedai online sendiri, termasuk dalam langganan.', 'Your own online store, included in the subscription.', 'Kongsi pautan dan QR kedai anda. Pelanggan pilih menu, pesan untuk hari ini atau pra-tempah, dan bayar dengan DuitNow QR anda. Pesanan masuk ke app dengan bunyi dan notifikasi.', 'Share your store link and QR. Customers pick from your menu, order for today or pre-order, and pay with your DuitNow QR. Orders arrive in the app with a sound and a notification.', 'jl-kedai.jpg', 'JualanLab: kedai online')}
- <div class="trybar"><a class="btn" href="${jlTry}">${L('Mula Percuma', 'Start Free')}</a><span class="muted small">${L('Versi penuh percuma sebulan. Selepas itu, langganan setahun atau suku tahun (kaunter dan kedai online sekali), atau pelan Free (kaunter, 10 item).', 'Full version free for a month. After that, a yearly or quarterly subscription (counter and online store together), or the Free plan (counter, 10 items).')}</span></div>
+ <div class="trybar"><a class="btn" href="${jlTry}" data-try="jualanlab">${L('Mula Percuma', 'Start Free')}</a><span class="muted small">${L('Versi penuh percuma sebulan. Selepas itu, langganan setahun atau suku tahun (kaunter dan kedai online sekali), atau pelan Free (kaunter, 10 item).', 'Full version free for a month. After that, a yearly or quarterly subscription (counter and online store together), or the Free plan (counter, 10 items).')}</span></div>
 </div></section>
 
 <section class="alt" id="harga"><div class="wrap">
@@ -282,7 +283,7 @@ export function salesPage(p: SalesPageInput): string {
  ${faq('Perlukah internet?', 'Do I need internet?', 'UntungLab berfungsi tanpa internet selepas dipasang. JualanLab boleh menjual tanpa internet dan menghantar jualan bila talian kembali.', 'UntungLab works without internet once installed. JualanLab can sell without internet and sends sales when the connection is back.')}
 </div></section>
 ${FOOTER}`;
-  return shell('smeLab: UntungLab, JualanLab dan lagi', body, { description: 'Aplikasi untuk peniaga makanan: kira kos dengan UntungLab, jual dengan JualanLab. Satu akaun smeLab.', ogBaseUrl: cfg.publicBaseUrl });
+  return shell('smeLab: UntungLab, JualanLab dan lagi', body, { description: 'Aplikasi untuk peniaga makanan: kira kos dengan UntungLab, jual dengan JualanLab. Satu akaun smeLab.', ogBaseUrl: cfg.publicBaseUrl, dataAttrs: { page: 'sales' } });
 }
 
 const faq = (qm: string, qe: string, am: string, ae: string) => `<details><summary>${L(qm, qe)}</summary><p>${L(am, ae)}</p></details>`;
@@ -415,7 +416,7 @@ export function checkoutPage(p: { lang: Lang; account: Account; item: Item; offe
    <button class="btn" type="submit" style="width:100%;margin-top:16px" id="paybtn">${L('Bayar', 'Pay')} ${rm(o.amountSen)}</button><p class="msg" id="m" role="alert"></p></form>
   <p class="muted small">${L('Bayaran selamat melalui ToyyibPay (FPX). Bayaran balik penuh dalam 7 hari.', 'Secure payment through ToyyibPay (FPX). Full refund within 7 days.')}</p>`;
   }
-  return shell('Beli · smeLab', `${topBar(p.account)}<div class="narrow"><div class="card">${inner}</div></div>${FOOTER}`, { dataAttrs: { page: 'checkout', item: p.item } });
+  return shell('Beli · smeLab', `${topBar(p.account)}<div class="narrow"><div class="card">${inner}</div></div>${FOOTER}`, { dataAttrs: { page: 'checkout', item: p.item, ...(typeof p.offer !== 'string' && p.buyingOpen ? { value: (p.offer.amountSen / 100).toFixed(2) } : {}) } });
 }
 
 export function donePage(p: { lang: Lang; orderId: string; cfg: HubConfig }): string {
@@ -463,6 +464,12 @@ document.addEventListener('DOMContentLoaded',function(){
   post('/api/waitlist',{email:i.value,app:app}).then(function(j){m.className='msg small'+(j._s===200?' ok':'');m.textContent=j._s===200?T('Terima kasih. Kami akan maklumkan anda.','Thank you. We will let you know.'):T('Semak alamat emel anda.','Please check your email address.');}).catch(function(){m.textContent=T('Tiada sambungan internet.','No internet connection.');});
  });});
  var page=b.dataset.page;
+ // A-17: Meta Pixel events; fbq exists only when a Pixel ID is set (loaded at the top of this file).
+ function px(){if(window.fbq)window.fbq.apply(null,arguments);}
+ if(page==='sales')px('track','ViewContent',{content_name:'smeLab',content_category:'sales_page'});
+ document.querySelectorAll('a[data-try]').forEach(function(a){a.addEventListener('click',function(ev){
+  if(!window.fbq||ev.ctrlKey||ev.metaKey||ev.shiftKey||ev.button)return;
+  px('trackCustom','MulaPercuma',{app:a.dataset.try});ev.preventDefault();setTimeout(function(){location.href=a.href;},300);});});
  if(page==='signin'){
   var email='',m=q('m');
   function done(){location.reload();}
@@ -493,13 +500,15 @@ document.addEventListener('DOMContentLoaded',function(){
    post('/api/subscribe/claim',{period:q('period').value}).then(function(j){q('subbtn').disabled=false;
     if(j._s===200){location.reload();return;}
     m.textContent=j.error==='bad_period'?T('Pilih tempoh langganan.','Pick a subscription period.'):j.error==='already_permanent'?T('Akaun ini sudah ada JualanLab selamanya.','This account already has JualanLab for life.'):j.error==='claim_pending'?T('Anda sudah ada tuntutan yang sedang disemak.','You already have a claim being checked.'):j.error==='too_many_requests'?T('Terlalu banyak cubaan. Cuba sebentar lagi.','Too many tries. Please wait a little.'):T('Tidak dapat hantar sekarang. Cuba lagi sebentar.','Could not submit right now. Try again shortly.');});};}
- if(page==='checkout'&&q('pay')){var pm=q('m');q('pay').addEventListener('submit',function(ev){ev.preventDefault();pm.textContent='';q('paybtn').disabled=true;
+ if(page==='checkout'&&q('pay')){var pm=q('m');if(b.dataset.value)px('track','InitiateCheckout',{value:Number(b.dataset.value),currency:'MYR',content_ids:[b.dataset.item],content_type:'product'});q('pay').addEventListener('submit',function(ev){ev.preventDefault();pm.textContent='';q('paybtn').disabled=true;
   post('/api/checkout',{item:b.dataset.item,name:q('n').value,phone:q('p').value}).then(function(j){
    if(j._s===200&&j.payUrl){location.href=j.payUrl;return;}q('paybtn').disabled=false;
    pm.textContent=j.error==='bad_phone'?T('Semak nombor telefon anda, contoh 012-345 6789.','Check your phone number, e.g. 012-345 6789.'):j.error==='bad_name'?T('Masukkan nama anda.','Enter your name.'):j.error==='owned'||j.error==='owns_one'?T('Harga sudah berubah untuk akaun anda. Muat semula halaman.','The price changed for your account. Reload the page.'):T('Bayaran tidak dapat dimulakan sekarang. Cuba sebentar lagi.','Payment cannot be started right now. Try again shortly.');
   }).catch(function(){q('paybtn').disabled=false;pm.textContent=T('Tiada sambungan internet.','No internet connection.');});});}
  if(page==='done'&&b.dataset.order){var n=0;(function poll(){fetch('/api/orders/'+b.dataset.order).then(function(r){return r.json();}).then(function(j){
-   if(j.status==='paid'){q('dh').textContent=T('Terima kasih! Bayaran diterima.','Thank you! Payment received.');q('dt').textContent=T('Aplikasi sudah dibuka pada akaun smeLab anda. Resit dihantar ke emel anda.','The app is now open on your smeLab account. A receipt is on its way to your email.');
+   if(j.status==='paid'){var pk='px-buy-'+b.dataset.order,sent=false;try{sent=!!localStorage.getItem(pk);}catch(e){}
+    if(!sent&&window.fbq){px('track','Purchase',{value:j.amountSen/100,currency:'MYR',content_ids:[j.item],content_type:'product'},{eventID:b.dataset.order});try{localStorage.setItem(pk,'1');}catch(e){}}
+    q('dh').textContent=T('Terima kasih! Bayaran diterima.','Thank you! Payment received.');q('dt').textContent=T('Aplikasi sudah dibuka pada akaun smeLab anda. Resit dihantar ke emel anda.','The app is now open on your smeLab account. A receipt is on its way to your email.');
     q('open').hidden=false;if(j.item!=='untunglab')q('o-jualanlab').hidden=false;if(j.item!=='jualanlab')q('o-untunglab').hidden=false;if(j.ulCode){q('ul').hidden=false;q('ulcode').textContent=j.ulCode;}return;}
    if(++n<40)setTimeout(poll,3000);else q('dt').textContent=T('Belum disahkan lagi. Jika anda sudah membayar, ia akan muncul dalam Akaun saya sebentar lagi.','Not confirmed yet. If you have paid, it will appear in My account shortly.');
   }).catch(function(){if(++n<40)setTimeout(poll,3000);});})();}

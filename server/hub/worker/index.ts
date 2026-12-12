@@ -9,6 +9,7 @@ import { createGoogleVerifier } from '../../core/google';
 import { createToyyibClient } from '../../core/toyyibpay';
 import { createHub, type Hub } from '../core/api';
 import { createHubMailer } from '../core/mail';
+import { createMetaConversions, PIXEL_ID_RE } from '../core/meta';
 import type { AppId, HubConfig } from '../core/ports';
 import { SqlHubStore } from '../core/store';
 import { createUntungLabAdmin } from '../core/untunglab';
@@ -49,6 +50,9 @@ export interface Env {
   ADMIN_TOKEN?: string;
   ADMIN_ORIGINS?: string;
   COMP_EMAILS?: string;
+  /** A-17: Meta Pixel ID (public var) and Conversions API token (secret). */
+  META_PIXEL_ID?: string;
+  META_CAPI_TOKEN?: string;
 }
 
 const int = (v: string | undefined, fallback: number) => (v && /^\d+$/.test(v) ? Number(v) : fallback);
@@ -83,6 +87,7 @@ function config(env: Env): HubConfig {
     },
     adminToken: env.ADMIN_TOKEN || undefined,
     adminOrigins: list(env.ADMIN_ORIGINS),
+    metaPixelId: env.META_PIXEL_ID?.trim() || undefined,
   };
 }
 
@@ -94,6 +99,9 @@ function hubFor(env: Env): Hub {
     google,
     toyyib: env.TOYYIB_SECRET && env.TOYYIB_CATEGORY ? createToyyibClient({ baseUrl: env.TOYYIB_BASE_URL, secretKey: env.TOYYIB_SECRET, categoryCode: env.TOYYIB_CATEGORY }) : null,
     untungLab: env.UNTUNGLAB_ADMIN_TOKEN ? createUntungLabAdmin({ baseUrl: env.UNTUNGLAB_API, adminToken: env.UNTUNGLAB_ADMIN_TOKEN }) : null,
+    meta: env.META_PIXEL_ID && PIXEL_ID_RE.test(env.META_PIXEL_ID.trim()) && env.META_CAPI_TOKEN
+      ? createMetaConversions({ pixelId: env.META_PIXEL_ID.trim(), accessToken: env.META_CAPI_TOKEN })
+      : null,
     config: config(env),
     now: () => new Date(),
     randomBytes: (n) => crypto.getRandomValues(new Uint8Array(n)),
