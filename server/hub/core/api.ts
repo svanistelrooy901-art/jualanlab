@@ -486,7 +486,14 @@ export function createHub(d: HubDeps) {
           return reply(200, { entries: await d.store.listWaitlist(app, 200) });
         }
         case 'claims': {
-          return reply(200, { claims: await d.store.listPendingClaims(50) });
+          const claims = await d.store.listPendingClaims(50);
+          const enriched = await Promise.all(
+            claims.map(async (claim) => {
+              const account = await d.store.getAccount(claim.accountId);
+              return { ...claim, email: account?.email ?? null, name: account?.name ?? null, reference: referenceCodeFor(claim.accountId) };
+            }),
+          );
+          return reply(200, { claims: enriched });
         }
         case 'resolveClaim': {
           const claim = await d.store.getClaim(str(b.claimId));
