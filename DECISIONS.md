@@ -274,3 +274,21 @@ Mamu: "RM19.90 tu memang untuk kedai online, bukan Plus. Tak perlu ada Plus pun;
 | SY-01 | **UntungLab reminder:** when a menu's cost, price or margin changed since the last Hantar ke JualanLab, UntungLab shows "Harga berubah, hantar semula ke JualanLab". Data stays on the phone. | Sending stays manual (UntungLab keeps recipes on the phone); a nudge stops margins going stale. |
 | SY-02 | **JualanLab reminder:** once a week, the first time the app is opened that week (Mamu chose weekly over every 4th opening), a pop-up asks "Ada update kos/margin di UntungLab? Jangan lupa hantar semula ke JualanLab", with a button that opens UntungLab's Hantar ke JualanLab, and "Nanti". Only for shops that have received prices from UntungLab. | Same, from the selling side. |
 | SY-03 | Build after launch (week of 26 Oct). | Launch is frozen. |
+
+## JualanLab becomes a subscription, paid direct to Mamu (17 Dec 2026)
+
+Mamu asked for JualanLab to move off the one-time price entirely, onto a subscription he collects himself, folding in what used to be the separate Kedai Online subscription. Relayed and confirmed over several rounds; his own words are kept where they answer a numbered question below.
+
+| ID | Decision | Why |
+|---|---|---|
+| SUB-01 | **Manual renewal, paid straight to Mamu's own bank account.** No payment gateway for JualanLab (UntungLab keeps ToyyibPay, unchanged). Only two price points: **RM99/year or RM29.70/quarter** — no monthly. **Supersedes** KS-01's RM19.90/month Kedai Online price and JualanLab's old RM49/RM39 one-time POS price. | Mamu: "Pembayaran cuma 2 pilihan setahun rm99, atau suku tahun iaitu rm29.7." |
+| SUB-02 | **Combo and early bird removed for JualanLab.** UntungLab keeps its own early-bird price (T-03) unchanged. There is no more "UntungLab + JualanLab" bundle item. | Mamu: "Kita keluarkan pakej combo dan early bird utk jualanlab." |
+| SUB-03 | **Existing one-time JualanLab buyers keep access, for life** (grandfathered: `expires_at = NULL`). | Mamu: "Ya pembeli lama JL kekal." |
+| SUB-04 | **Early-access combo buyers (23 Oct cohort, KS-02) also keep their for-life JualanLab access.** | Mamu: "Kekal juga." |
+| SUB-05 | **The RM29 "second app" owner price is removed entirely, in both directions** (UntungLab→JualanLab and JualanLab→UntungLab). | Mamu: "Tiada lg rm29 app kedua. Remove." |
+| SUB-06 | **The 30-day free trial stays** (FT-01), unchanged. | Mamu: "Kekal." |
+| SUB-07 | **On lapse: the online store closes immediately** (no grace); **the counter (POS) stays in full mode for a 3-day grace period**, then drops to the Free plan (10 items, no online store). Reuses the existing `productsOf()`/`syncPlan()` token contract on the JualanLab Worker side (a `kedai`/`kedai:<ISO>` token for the store, unchanged there); only the hub's own grace math changed. | Mamu confirmed this reading of his answer to question 1. |
+| SUB-08 | **"Kedai Plus" (payment gateway, delivery booking, KS-06) becomes an optional paid add-on later.** Out of scope for this change. | Mamu: "Jadi optional add-on masa hadapan (paid)." |
+| SUB-09 | **Renewal reminder emails, 7 days before expiry**, via a daily cron. | Mamu: yes. |
+| SUB-10 | **No receipt-photo upload.** A deterministic reference code (`JL-<8 chars of the account id>`) plus a WhatsApp deep link for the seller to send Mamu the transfer receipt directly; Mamu approves or rejects the claim by hand (admin API), or grants/extends a subscription directly without a claim. | Mamu: "Kod rujukan dan button WA utk WA resit ke mamu." |
+| SUB-11 | UntungLab's own pricing, checkout and payment gateway are unchanged; this round of changes only touches JualanLab. | Mamu: start with JualanLab only. |

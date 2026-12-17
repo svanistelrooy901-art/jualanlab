@@ -8,7 +8,7 @@ import { md5 } from '../../core/md5';
 import { normaliseUlCode } from '../../core/untunglab';
 import { offerFor, ITEMS, productsOf, type Offer } from './offers';
 import { accountPage, checkoutPage, donePage, legalPage, salesPage, signInPage, HUB_JS, type Lang } from './pages';
-import { APPS, type Account, type AppId, type HubDeps, type Item, type Order, type Product } from './ports';
+import { APPS, type Account, type AppId, type ClaimPeriod, type Entitlement, type HubDeps, type Item, type Order, type Product, type RenewalClaim } from './ports';
 
 export const HUB_SESSION_COOKIE = 'sm_session';
 const SESSION_DAYS = 90;
@@ -26,6 +26,11 @@ const STATE_RE = /^[A-Za-z0-9_-]{8,200}$/;
 const SRC_RE = /^[a-z0-9_-]{1,20}$/;
 const SRC_COOKIE = 'sm_src';
 const SRC_DAYS = 30;
+/** JualanLab subscription (Mamu, 17 Dec 2026): the online store closes exactly at expiry; the counter (POS) gets
+ * this much longer, as a cushion for a bank transfer that is sent but not yet checked, before it drops to Free. */
+const JL_GRACE_MS = 3 * 86400_000;
+/** A renewal reminder email goes out once a subscription is within this many days of its paid-through date. */
+const JL_REMINDER_DAYS = 7;
 
 /** What an app gets for a signed-in person. */
 export interface AppAccount {
@@ -153,16 +158,29 @@ export function createHub(d: HubDeps) {
     for (const code of codes) {
       const taken = await d.store.entitlementByUlCode(code);
       if (taken && taken.accountId !== a.id) continue;
-      await d.store.addEntitlement({ id: d.newId(), accountId: a.id, product: 'untunglab', source: 'untunglab_licence', orderId: null, ulCode: code, createdAt: iso(), revokedAt: null });
+      await d.store.addEntitlement({ id: d.newId(), accountId: a.id, product: 'untunglab', source: 'untunglab_licence', orderId: null, ulCode: code, createdAt: iso(), revokedAt: null, expiresAt: null, remindedFor: null });
       return;
     }
   }
 
   const complimentary = (a: Account) => cfg.complimentaryEmails.includes(a.email);
 
+  /** A live entitlement: never revoked, and (for a jualanlab subscription) not past its grace window. */
+  function isLive(e: Entitlement): boolean {
+    if (e.revokedAt) return false;
+    if (e.expiresAt === null) return true;
+    const grace = e.product === 'jualanlab' ? JL_GRACE_MS : 0;
+    return Date.parse(e.expiresAt) + grace > d.now().getTime();
+  }
+
   async function owned(a: Account): Promise<Set<Product>> {
     if (complimentary(a)) return new Set(APPS);
-    return new Set((await d.store.listEntitlements(a.id)).filter((e) => !e.revokedAt).map((e) => e.product));
+    return new Set((await d.store.listEntitlements(a.id)).filter(isLive).map((e) => e.product));
+  }
+
+  /** The seller's stable reference for a bank transfer, so Mamu can match it without a receipt upload. */
+  function referenceCodeFor(accountId: string): string {
+    return `JL-${accountId.replace(/[^0-9a-z]/gi, '').slice(0, 8).toUpperCase()}`;
   }
 
   async function signedIn(a: Account): Promise<string> {
@@ -204,14 +222,18 @@ export function createHub(d: HubDeps) {
     return a ? appProducts(a) : null;
   }
 
-  /** KS-01: owner accounts, early buyers (KS-02) and paid-up subscribers may run the online store past the free month. */
-  /** 'kedai' for life, 'kedai:<ISO>' paid up to then, null for none. */
+  /**
+   * Kedai Online is folded into the JualanLab subscription (Mamu, 17 Dec 2026): owner accounts and whoever owns
+   * jualanlab may run the online store, exactly as long as that entitlement says (no grace here — the store closes
+   * at the paid-through date; only the counter gets JL_GRACE_MS, in owned()/isLive()).
+   * 'kedai' for life, 'kedai:<ISO>' paid up to then, null for none.
+   */
   async function kedaiProduct(a: Account): Promise<string | null> {
     if (complimentary(a)) return 'kedai';
-    const k = await d.store.kedaiAccess(a.id);
-    if (!k) return null;
-    if (k.until === null) return 'kedai';
-    return k.until > iso() ? `kedai:${k.until}` : null;
+    const jl = (await d.store.listEntitlements(a.id)).find((e) => e.product === 'jualanlab' && !e.revokedAt);
+    if (!jl) return null;
+    if (jl.expiresAt === null) return 'kedai';
+    return jl.expiresAt > iso() ? `kedai:${jl.expiresAt}` : null;
   }
   async function appProducts(a: Account): Promise<string[]> {
     const k = await kedaiProduct(a);
@@ -284,19 +306,11 @@ export function createHub(d: HubDeps) {
 
   // ---------- buying ----------
 
-  async function earlyUsed(): Promise<Record<Product, number>> {
-    return { untunglab: await d.store.countEarly('untunglab'), jualanlab: await d.store.countEarly('jualanlab') };
-  }
-
   async function offersFor(a: Account | null): Promise<Record<Item, Offer | string>> {
     const own = a ? await owned(a) : new Set<Product>();
-    const used = await earlyUsed();
+    const used = await d.store.countEarly('untunglab');
     const out = {} as Record<Item, Offer | string>;
     for (const item of ITEMS) out[item] = offerFor(item, own, used, cfg);
-    const t = cfg.testers;
-    if (a && t && t.emails.includes(a.email) && !own.has('jualanlab')) {
-      out.jualanlab = { item: 'jualanlab', products: ['jualanlab'], amountSen: t.jualanlabSen, kind: 'normal', fullSen: cfg.prices.jualanlab.normalSen };
-    }
     return out;
   }
 
@@ -328,7 +342,7 @@ export function createHub(d: HubDeps) {
   async function deliver(order: Order, first: boolean): Promise<void> {
     const settled = first || (order.paidAt !== null && d.now().getTime() - Date.parse(order.paidAt) > RETRY_AFTER_MS);
     for (const product of productsOf(order.item)) {
-      await d.store.addEntitlement({ id: d.newId(), accountId: order.accountId, product, source: 'purchase', orderId: order.id, ulCode: null, createdAt: iso(), revokedAt: null });
+      await d.store.addEntitlement({ id: d.newId(), accountId: order.accountId, product, source: 'purchase', orderId: order.id, ulCode: null, createdAt: iso(), revokedAt: null, expiresAt: null, remindedFor: null });
     }
     let ulCode = order.ulCode;
     if (productsOf(order.item).includes('untunglab') && !ulCode && d.untungLab && settled) {
@@ -345,10 +359,51 @@ export function createHub(d: HubDeps) {
     }
     if (!order.receiptSentAt && settled) {
       try {
-        await d.mailer.sendReceipt(order.email, { name: order.name, item: order.item, amountSen: order.amountSen, orderId: order.id, ulCode, baseUrl: base, jualanLabOpen: cfg.onSale.jualanlab });
+        await d.mailer.sendReceipt(order.email, { name: order.name, item: order.item, amountSen: order.amountSen, orderId: order.id, ulCode, baseUrl: base, jualanLabOpen: true });
         await d.store.updateOrder(order.id, { receiptSentAt: iso() });
       } catch (e) {
         console.error('receipt email failed', e);
+      }
+    }
+  }
+
+  // ---------- JualanLab subscription (Mamu, 17 Dec 2026): bank transfer, claimed by the seller, granted by Mamu ----------
+
+  const PERIOD_DAYS: Record<ClaimPeriod, number> = { year: 365, quarter: 91 };
+  const periodSen = (period: ClaimPeriod) => (period === 'year' ? cfg.prices.jualanlab.yearSen : cfg.prices.jualanlab.quarterSen);
+
+  /**
+   * Extends the account's jualanlab subscription by a period, from whichever is later: now, or its current
+   * paid-through date (so renewing early never loses time). A for-life entitlement (one-time or early-access
+   * buyer, or an account later made complimentary) is never shortened by this. Returns the new paid-through date.
+   */
+  async function grantSubscription(accountId: string, period: ClaimPeriod): Promise<string> {
+    const account = await d.store.getAccount(accountId);
+    if (account && complimentary(account)) throw new HttpError(409, 'already_permanent');
+    const existing = (await d.store.listEntitlements(accountId)).find((e) => e.product === 'jualanlab' && !e.revokedAt);
+    if (existing && existing.expiresAt === null) throw new HttpError(409, 'already_permanent');
+    const now = d.now().getTime();
+    const from = existing?.expiresAt && Date.parse(existing.expiresAt) > now ? Date.parse(existing.expiresAt) : now;
+    const until = new Date(from + PERIOD_DAYS[period] * 86400_000).toISOString();
+    if (existing) await d.store.setEntitlementExpiry(existing.id, until);
+    else await d.store.addEntitlement({ id: d.newId(), accountId, product: 'jualanlab', source: 'subscription', orderId: null, ulCode: null, createdAt: iso(), revokedAt: null, expiresAt: until, remindedFor: null });
+    return until;
+  }
+
+  /** Renewal-reminder emails, run on a daily schedule (worker/index.ts `scheduled`). */
+  async function sendRenewalReminders(): Promise<void> {
+    const now = d.now().getTime();
+    for (const e of await d.store.listExpiringSubscriptions()) {
+      if (e.expiresAt === e.remindedFor) continue;
+      const daysLeft = (Date.parse(e.expiresAt!) - now) / 86400_000;
+      if (daysLeft > JL_REMINDER_DAYS || daysLeft < -JL_GRACE_MS / 86400_000) continue;
+      const a = await d.store.getAccount(e.accountId);
+      if (!a) continue;
+      try {
+        await d.mailer.sendRenewalReminder(a.email, { until: e.expiresAt!, baseUrl: base });
+        await d.store.setEntitlementReminded(e.id, e.expiresAt!);
+      } catch (err) {
+        console.error('renewal reminder failed', err);
       }
     }
   }
@@ -387,10 +442,9 @@ export function createHub(d: HubDeps) {
       const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
       switch (path.slice('/api/admin/'.length)) {
         case 'stats': {
-          const st = await d.store.adminStats(15);
-          const used = await earlyUsed();
-          const left = (p: Product) => Math.max(0, cfg.prices[p].earlySlots - used[p]);
-          return reply(200, { ...st, earlyLeft: { untunglab: left('untunglab'), jualanlab: left('jualanlab') } });
+          const st = await d.store.adminStats(15, iso());
+          const used = await d.store.countEarly('untunglab');
+          return reply(200, { ...st, earlyLeft: { untunglab: Math.max(0, cfg.prices.untunglab.earlySlots - used) } });
         }
         case 'lookup': {
           const email = str(b.email).toLowerCase();
@@ -422,7 +476,7 @@ export function createHub(d: HubDeps) {
           const o = /^[0-9a-f]{32}$/.test(id) ? await d.store.getOrder(id) : null;
           if (!o) throw new HttpError(404, 'not_found');
           if (o.status !== 'paid') throw new HttpError(409, 'not_paid');
-          await d.mailer.sendReceipt(o.email, { name: o.name, item: o.item, amountSen: o.amountSen, orderId: o.id, ulCode: o.ulCode, baseUrl: base, jualanLabOpen: cfg.onSale.jualanlab });
+          await d.mailer.sendReceipt(o.email, { name: o.name, item: o.item, amountSen: o.amountSen, orderId: o.id, ulCode: o.ulCode, baseUrl: base, jualanLabOpen: true });
           await d.store.updateOrder(o.id, { receiptSentAt: iso() });
           return reply(200, { ok: true });
         }
@@ -430,6 +484,27 @@ export function createHub(d: HubDeps) {
           const app = str(b.app);
           if (!ADMIN_APPS.includes(app)) throw new HttpError(400, 'bad_app');
           return reply(200, { entries: await d.store.listWaitlist(app, 200) });
+        }
+        case 'claims': {
+          return reply(200, { claims: await d.store.listPendingClaims(50) });
+        }
+        case 'resolveClaim': {
+          const claim = await d.store.getClaim(str(b.claimId));
+          if (!claim) throw new HttpError(404, 'not_found');
+          const approve = b.approve === true;
+          if (approve) await grantSubscription(claim.accountId, claim.period);
+          if (!(await d.store.resolveClaim(claim.id, approve ? 'approved' : 'rejected', iso()))) throw new HttpError(409, 'already_resolved');
+          return reply(200, { ok: true });
+        }
+        case 'grant': {
+          // A direct grant (Mamu pays himself no attention to a claim, or extends by hand).
+          const email = str(b.email).toLowerCase();
+          const account = email ? await d.store.getAccountByEmail(email) : null;
+          if (!account) throw new HttpError(404, 'not_found');
+          const period = b.period === 'quarter' ? 'quarter' : b.period === 'year' ? 'year' : null;
+          if (!period) throw new HttpError(400, 'bad_period');
+          const until = await grantSubscription(account.id, period);
+          return reply(200, { ok: true, until });
         }
         default:
           throw new HttpError(404, 'not_found');
@@ -466,16 +541,21 @@ export function createHub(d: HubDeps) {
           const c = await current(req);
           const src = (url.searchParams.get('src') ?? '').trim().toLowerCase();
           const keep: Record<string, string> = SRC_RE.test(src) ? { 'set-cookie': `${SRC_COOKIE}=${src}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SRC_DAYS * 86400}${cfg.secureCookies ? '; Secure' : ''}` } : {};
-          return html(salesPage({ lang: langOf(req), account: c?.account ?? null, offers: await offersFor(c?.account ?? null), cfg }), keep);
+          return html(salesPage({ lang: langOf(req), account: c?.account ?? null, offer: (await offersFor(c?.account ?? null)).untunglab, cfg }), keep);
         }
         if (path === '/masuk') return await signInRoute(req, url);
         if (path === '/akaun') {
           const c = await current(req);
           if (!c) return redirect(`/masuk?next=${encodeURIComponent('/akaun')}`);
           await pickUpUntungLabLicence(c.account);
+          const entitlements = await d.store.listEntitlements(c.account.id);
+          const claims = await d.store.listClaimsForAccount(c.account.id);
           return html(accountPage({
             lang: langOf(req), account: c.account, products: [...(await owned(c.account))], complimentary: complimentary(c.account),
-            entitlements: await d.store.listEntitlements(c.account.id), orders: await d.store.listOrders(c.account.id), cfg,
+            entitlements, orders: await d.store.listOrders(c.account.id), cfg,
+            jlEntitlement: entitlements.find((e) => e.product === 'jualanlab' && !e.revokedAt) ?? null,
+            pendingClaim: claims.find((x) => x.status === 'pending') ?? null,
+            reference: referenceCodeFor(c.account.id),
           }));
         }
         if (path === '/beli') {
@@ -557,7 +637,7 @@ export function createHub(d: HubDeps) {
           try {
             bill = await d.toyyib.createBill({
               amountSen: offer.amountSen, orderId: id, name, email: c.account.email, phone,
-              billName: item === 'combo' ? 'smeLab UntungLab+JualanLab' : item === 'untunglab' ? 'smeLab UntungLab' : 'smeLab JualanLab POS',
+              billName: 'smeLab UntungLab',
               description: 'Bayaran sekali. Dibuka pada akaun smeLab anda sebaik bayaran disahkan.',
               contentEmail: 'Terima kasih. Aplikasi dibuka pada akaun smeLab anda sebaik bayaran disahkan.',
               callbackUrl: `${base}/api/toyyib/callback`, returnUrl: `${base}/beli/selesai?order=${id}`,
@@ -572,6 +652,27 @@ export function createHub(d: HubDeps) {
             source: SRC_RE.test(readCookie(req, SRC_COOKIE) ?? '') ? readCookie(req, SRC_COOKIE) : null,
           });
           return json(200, { orderId: id, payUrl: bill.payUrl, amountSen: offer.amountSen });
+        }
+        case '/api/subscribe/claim': {
+          // A seller says they have paid JualanLab's subscription by bank transfer (Mamu, 17 Dec 2026). Mamu checks
+          // his bank app and approves or rejects it in admin; this only records the claim and emails him.
+          const c = await requireAccount(req);
+          await rateLimit(`subclaim:${c.account.id}`, 5, 3600_000);
+          const raw = (await body<{ period?: unknown }>(req)).period;
+          const period: ClaimPeriod | null = raw === 'year' ? 'year' : raw === 'quarter' ? 'quarter' : null;
+          if (!period) throw new HttpError(400, 'bad_period');
+          if (complimentary(c.account)) throw new HttpError(409, 'already_permanent');
+          const existing = (await d.store.listEntitlements(c.account.id)).find((e) => e.product === 'jualanlab' && !e.revokedAt);
+          if (existing && existing.expiresAt === null) throw new HttpError(409, 'already_permanent');
+          if ((await d.store.listClaimsForAccount(c.account.id)).some((x) => x.status === 'pending')) throw new HttpError(409, 'claim_pending');
+          const claim: RenewalClaim = { id: d.newId(), accountId: c.account.id, period, amountSen: periodSen(period), status: 'pending', createdAt: iso(), resolvedAt: null };
+          await d.store.createClaim(claim);
+          try {
+            await d.mailer.notifyAdminOfClaim(cfg.subscription.claimNotifyEmail, { email: c.account.email, period, amountSen: claim.amountSen, reference: referenceCodeFor(c.account.id), baseUrl: base });
+          } catch (e) {
+            console.error('claim notice email failed', e);
+          }
+          return json(200, { ok: true });
         }
         case '/api/untunglab/claim': {
           // A licence bought under another email (DECISIONS A-13): the code proves it; one account per code.
@@ -593,7 +694,7 @@ export function createHub(d: HubDeps) {
             throw new HttpError(502, 'untunglab_unavailable');
           }
           if (!active) throw new HttpError(404, 'code_not_found');
-          if (!(await d.store.addEntitlement({ id: d.newId(), accountId: c.account.id, product: 'untunglab', source: 'untunglab_licence', orderId: null, ulCode: code, createdAt: iso(), revokedAt: null }))) {
+          if (!(await d.store.addEntitlement({ id: d.newId(), accountId: c.account.id, product: 'untunglab', source: 'untunglab_licence', orderId: null, ulCode: code, createdAt: iso(), revokedAt: null, expiresAt: null, remindedFor: null }))) {
             throw new HttpError(409, 'already_owned');
           }
           return json(200, { ok: true, ulCode: code });
@@ -652,7 +753,7 @@ export function createHub(d: HubDeps) {
     return after.status === 'paid' ? new Response('OK') : new Response('try again', { status: 500 });
   }
 
-  return { fetch: handle, redeem, productsOf: productsOfAccount, untungLabCodeOf, startEmailCode: appStartEmailCode, verifyEmailCode: appVerifyEmailCode };
+  return { fetch: handle, redeem, productsOf: productsOfAccount, untungLabCodeOf, startEmailCode: appStartEmailCode, verifyEmailCode: appVerifyEmailCode, sendRenewalReminders };
 }
 
 export type Hub = ReturnType<typeof createHub>;

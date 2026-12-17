@@ -27,15 +27,16 @@ export interface Env {
   UNTUNGLAB_PRICE_SEN: string;
   UNTUNGLAB_EARLY_PRICE_SEN: string;
   UNTUNGLAB_EARLY_SLOTS: string;
-  JUALANLAB_PRICE_SEN: string;
-  JUALANLAB_EARLY_PRICE_SEN: string;
-  JUALANLAB_EARLY_SLOTS: string;
-  SECOND_APP_PRICE_SEN: string;
-  COMBO_PRICE_SEN: string;
-  /** "1" when JualanLab can be bought (from its launch). */
-  JUALANLAB_ON_SALE: string;
-  /** "0" stops selling the combo; otherwise it is on sale, before the launch as early access. */
-  COMBO_ON_SALE?: string;
+  /** JualanLab's subscription prices, in sen (Mamu, 17 Dec 2026: RM99/year or RM29.70/quarter, no monthly). */
+  JUALANLAB_SUB_YEAR_SEN: string;
+  JUALANLAB_SUB_QUARTER_SEN: string;
+  /** Where a seller sends the bank transfer, and how Mamu is told about a new claim (Mamu's own vars, not secrets). */
+  SUB_BANK_NAME: string;
+  SUB_BANK_ACCOUNT_NO: string;
+  SUB_BANK_ACCOUNT_NAME: string;
+  /** Digits only (country code, no +), for a wa.me link. */
+  SUB_WHATSAPP: string;
+  SUB_CLAIM_NOTIFY_EMAIL: string;
   TOYYIB_BASE_URL: string;
   TOYYIB_CATEGORY: string;
   UNTUNGLAB_API: string;
@@ -48,8 +49,6 @@ export interface Env {
   ADMIN_TOKEN?: string;
   ADMIN_ORIGINS?: string;
   COMP_EMAILS?: string;
-  TESTER_EMAILS?: string;
-  TEST_PRICE_SEN?: string;
 }
 
 const int = (v: string | undefined, fallback: number) => (v && /^\d+$/.test(v) ? Number(v) : fallback);
@@ -69,16 +68,19 @@ function config(env: Env): HubConfig {
       untunglab: { url: env.UNTUNGLAB_URL, redirectUris: list(env.UNTUNGLAB_REDIRECTS), tryUrl: env.UNTUNGLAB_TRY_URL?.trim() || undefined },
     } satisfies Record<AppId, unknown>,
     complimentaryEmails: list(env.COMP_EMAILS).map((s) => s.toLowerCase()),
-    // A-14: the tester price exists only while TEST_PRICE_SEN is set (removed at launch).
-    testers: env.TEST_PRICE_SEN?.trim() ? { emails: list(env.TESTER_EMAILS).map((s) => s.toLowerCase()), jualanlabSen: int(env.TEST_PRICE_SEN, 100) } : undefined,
     prices: {
       untunglab: { normalSen: int(env.UNTUNGLAB_PRICE_SEN, 4900), earlySen: int(env.UNTUNGLAB_EARLY_PRICE_SEN, 3900), earlySlots: int(env.UNTUNGLAB_EARLY_SLOTS, 0) },
-      jualanlab: { normalSen: int(env.JUALANLAB_PRICE_SEN, 4900), earlySen: int(env.JUALANLAB_EARLY_PRICE_SEN, 3900), earlySlots: int(env.JUALANLAB_EARLY_SLOTS, 0) },
-      secondAppSen: int(env.SECOND_APP_PRICE_SEN, 2900),
-      comboSen: int(env.COMBO_PRICE_SEN, 7500),
+      jualanlab: { yearSen: int(env.JUALANLAB_SUB_YEAR_SEN, 9900), quarterSen: int(env.JUALANLAB_SUB_QUARTER_SEN, 2970) },
     },
-    onSale: { untunglab: true, jualanlab: env.JUALANLAB_ON_SALE === '1', combo: env.COMBO_ON_SALE !== '0' },
+    onSale: { untunglab: true },
     toyyibSecret: env.TOYYIB_SECRET ?? '',
+    subscription: {
+      bankName: env.SUB_BANK_NAME,
+      bankAccountNo: env.SUB_BANK_ACCOUNT_NO,
+      bankAccountName: env.SUB_BANK_ACCOUNT_NAME,
+      whatsapp: env.SUB_WHATSAPP,
+      claimNotifyEmail: env.SUB_CLAIM_NOTIFY_EMAIL,
+    },
     adminToken: env.ADMIN_TOKEN || undefined,
     adminOrigins: list(env.ADMIN_ORIGINS),
   };
@@ -103,6 +105,10 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     if (!env.CODE_PEPPER || !env.BREVO_API_KEY) return new Response('smeLab is not configured yet', { status: 503 });
     return hubFor(env).fetch(request);
+  },
+  /** Daily cron (see [triggers] in wrangler.toml): emails sellers whose JualanLab subscription is due soon. */
+  async scheduled(_event: { cron: string; scheduledTime: number }, env: Env): Promise<void> {
+    await hubFor(env).sendRenewalReminders();
   },
 };
 

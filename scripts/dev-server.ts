@@ -36,6 +36,8 @@ const hub = createHub({
   mailer: {
     async sendLoginCode(to, code) { console.log(`[dev smeLab] sign-in code for ${to}: ${code}`); },
     async sendReceipt(to, info) { console.log(`[dev smeLab] receipt to ${to}: ${info.item} RM${info.amountSen / 100}`); },
+    async notifyAdminOfClaim(to, info) { console.log(`[dev smeLab] claim notice to ${to}: ${info.email} RM${info.amountSen / 100} (${info.reference})`); },
+    async sendRenewalReminder(to, info) { console.log(`[dev smeLab] renewal reminder to ${to}: until ${info.until}`); },
   },
   google: createGoogleVerifier({ clientId: '' }),
   // Dev ToyyibPay: the "payment page" is smeLab's own return page, already paid.
@@ -61,9 +63,13 @@ const hub = createHub({
       untunglab: { url: 'https://untunglab.space', redirectUris: ['https://untunglab.space/'] },
     },
     complimentaryEmails: (process.env.COMP_EMAILS ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean),
-    prices: { untunglab: { normalSen: 4900, earlySen: 3900, earlySlots: 15 }, jualanlab: { normalSen: 4900, earlySen: 3900, earlySlots: 15 }, secondAppSen: 2900, comboSen: 7500 },
-    onSale: { untunglab: true, jualanlab: process.env.JUALANLAB_ON_SALE === '1', combo: true },
+    prices: { untunglab: { normalSen: 4900, earlySen: 3900, earlySlots: 15 }, jualanlab: { yearSen: 9900, quarterSen: 2970 } },
+    onSale: { untunglab: true },
     toyyibSecret: 'dev',
+    subscription: {
+      bankName: 'Dev Bank', bankAccountNo: '1234567890', bankAccountName: 'Mamu Dev',
+      whatsapp: '60123456789', claimNotifyEmail: 'mamu@example.com',
+    },
   },
   now: () => new Date(),
   randomBytes: (n) => getRandomValues(new Uint8Array(n)),

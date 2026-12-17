@@ -15,8 +15,8 @@ async function world() {
     }));
     return { status: res.status, body: (await res.json()) as any, headers: res.headers };
   };
-  /** A buyer who pays for an item; returns the order id. */
-  const buy = async (email: string, item: 'combo' | 'untunglab' | 'jualanlab', pay = true) => {
+  /** A buyer who pays for UntungLab (the only item checkout sells now); returns the order id. */
+  const buy = async (email: string, item: 'untunglab' = 'untunglab', pay = true) => {
     await w.signIn(email);
     const c = await w.call('POST', '/api/checkout', { item, name: 'Kak Ros', phone: '0123456789' });
     if (pay) {
@@ -26,7 +26,9 @@ async function world() {
     w.cookie = '';
     return c.body.orderId as string;
   };
-  return Object.assign(w, { admin, buy });
+  /** Gives an account a JualanLab subscription directly, bypassing a claim (admin 'grant'); returns the paid-through date. */
+  const grantJualanlab = async (email: string, period: 'year' | 'quarter' = 'year') => (await admin('grant', { email, period })).body.until as string;
+  return Object.assign(w, { admin, buy, grantJualanlab });
 }
 
 describe('admin access', () => {
@@ -72,24 +74,25 @@ describe('admin numbers', () => {
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({
       accounts: 0, orders: { total: 0, paid: 0, pending: 0 }, revenueSen: 0, byItem: { untunglab: 0, jualanlab: 0, combo: 0 },
-      active: { untunglab: 0, jualanlab: 0 }, revoked: 0, earlyLeft: { untunglab: 1, jualanlab: 2 }, waitlist: { promolab: 0, kiralab: 0, jualanlab: 0 }, recent: [],
+      active: { untunglab: 0, jualanlab: 0 }, revoked: 0, earlyLeft: { untunglab: 1 }, waitlist: { promolab: 0, kiralab: 0, jualanlab: 0 }, pendingClaims: [], recent: [],
     });
   });
 
   it('counts paid and pending orders, revenue and who owns what; recent orders carry no phone number', async () => {
     const w = await world();
-    const o1 = await w.buy('a@example.com', 'combo');
+    const o1 = await w.buy('a@example.com', 'untunglab'); // first buyer: the early-bird price
+    await w.grantJualanlab('a@example.com');
     await w.buy('b@example.com', 'untunglab', false);
     const r = (await w.admin('stats')).body;
     expect(r.accounts).toBe(2);
     expect(r.orders).toEqual({ total: 2, paid: 1, pending: 1 });
-    expect(r.revenueSen).toBe(7500);
-    expect(r.byItem.combo).toBe(1);
+    expect(r.revenueSen).toBe(3900);
+    expect(r.byItem.untunglab).toBe(1);
     expect(r.active).toEqual({ untunglab: 1, jualanlab: 1 });
     expect(r.recent).toHaveLength(2);
     expect(r.recent[0].email).toBe('b@example.com');
     expect(JSON.stringify(r)).not.toContain('0123456789');
-    expect(r.recent.find((x: any) => x.id === o1)).toMatchObject({ item: 'combo', status: 'paid', amountSen: 7500, ulCode: 'UL-NEW0-AAAA-BBBB' });
+    expect(r.recent.find((x: any) => x.id === o1)).toMatchObject({ item: 'untunglab', status: 'paid', amountSen: 3900, ulCode: 'UL-NEW0-AAAA-BBBB' });
   });
 
   it('counts the waiting list per app', async () => {
@@ -105,7 +108,8 @@ describe('admin numbers', () => {
 describe('admin lookup and actions', () => {
   it('finds a buyer by email or order id: account, orders and what they own', async () => {
     const w = await world();
-    const id = await w.buy('a@example.com', 'combo');
+    const id = await w.buy('a@example.com', 'untunglab');
+    await w.grantJualanlab('a@example.com');
     const byEmail = (await w.admin('lookup', { email: 'A@Example.com ' })).body;
     expect(byEmail.account.email).toBe('a@example.com');
     expect(byEmail.orders.map((o: any) => o.id)).toEqual([id]);
@@ -116,9 +120,10 @@ describe('admin lookup and actions', () => {
     expect(JSON.stringify(byEmail)).not.toContain('0123456789');
   });
 
-  it('revokes and restores one entitlement; the app stops and then starts opening for that buyer', async () => {
+  it('revokes and restores one entitlement; the app (and the bundled online store) stop and then start again', async () => {
     const w = await world();
-    await w.buy('a@example.com', 'combo');
+    await w.buy('a@example.com', 'untunglab');
+    const until = await w.grantJualanlab('a@example.com');
     const found = (await w.admin('lookup', { email: 'a@example.com' })).body;
     const accountId = found.account.id;
     const jl = found.entitlements.find((e: any) => e.product === 'jualanlab').id;
@@ -127,7 +132,8 @@ describe('admin lookup and actions', () => {
     expect((await w.admin('stats')).body.revoked).toBe(1);
     expect((await w.admin('revoke', { entitlementId: jl })).status).toBe(409);
     expect((await w.admin('restore', { entitlementId: jl })).body).toEqual({ ok: true });
-    expect((await w.hub.productsOf(accountId))!.sort()).toEqual(['jualanlab', 'untunglab']);
+    // Kedai Online is bundled into the JualanLab subscription (SUB-01): restoring it reopens the store too.
+    expect((await w.hub.productsOf(accountId))!.sort()).toEqual(['jualanlab', `kedai:${until}`, 'untunglab']);
     expect((await w.admin('restore', { entitlementId: jl })).status).toBe(409);
     expect((await w.admin('revoke', { entitlementId: 'nope' })).status).toBe(404);
   });
@@ -138,20 +144,77 @@ describe('admin lookup and actions', () => {
     const f = (await w.admin('lookup', { email: 'a@example.com' })).body;
     const ul = f.entitlements[0].id;
     await w.admin('revoke', { entitlementId: ul });
-    await w.store.addEntitlement({ id: 'again', accountId: f.account.id, product: 'untunglab', source: 'untunglab_licence', orderId: null, ulCode: null, createdAt: '2026-10-21T00:00:00.000Z', revokedAt: null });
+    await w.store.addEntitlement({ id: 'again', accountId: f.account.id, product: 'untunglab', source: 'untunglab_licence', orderId: null, ulCode: null, createdAt: '2026-10-21T00:00:00.000Z', revokedAt: null, expiresAt: null, remindedFor: null });
     expect((await w.admin('restore', { entitlementId: ul })).status).toBe(409);
   });
 
   it('sends the receipt again for a paid order, not for an unpaid one', async () => {
     const w = await world();
-    const paid = await w.buy('a@example.com', 'combo');
+    const paid = await w.buy('a@example.com', 'untunglab');
     const pending = await w.buy('b@example.com', 'untunglab', false);
     expect(w.receipts).toHaveLength(1);
     expect((await w.admin('resend', { orderId: paid })).body).toEqual({ ok: true });
     expect(w.receipts).toHaveLength(2);
-    expect(w.receipts[1]).toMatchObject({ to: 'a@example.com', item: 'combo', ulCode: 'UL-NEW0-AAAA-BBBB' });
+    expect(w.receipts[1]).toMatchObject({ to: 'a@example.com', item: 'untunglab', ulCode: 'UL-NEW0-AAAA-BBBB' });
     expect((await w.admin('resend', { orderId: pending })).status).toBe(409);
     expect((await w.admin('resend', { orderId: 'f'.repeat(32) })).status).toBe(404);
+  });
+});
+
+describe('JualanLab subscription claims (SUB-01, SUB-10): list, approve, reject, direct grant', () => {
+  it('lists pending claims, approves one (granting the subscription) and leaves a rejected one with no access', async () => {
+    const w = await world();
+    await w.signIn('a@example.com');
+    expect((await w.call('POST', '/api/subscribe/claim', { period: 'year' })).status).toBe(200);
+    await w.signIn('b@example.com');
+    expect((await w.call('POST', '/api/subscribe/claim', { period: 'quarter' })).status).toBe(200);
+    const pending = (await w.admin('claims')).body.claims;
+    expect(pending.map((c: any) => c.period).sort()).toEqual(['quarter', 'year']);
+    expect((await w.admin('stats')).body.pendingClaims).toHaveLength(2);
+
+    const aClaim = pending.find((c: any) => c.period === 'year');
+    expect((await w.admin('resolveClaim', { claimId: aClaim.id, approve: true })).body).toEqual({ ok: true });
+    const aId = (await w.store.getAccountByEmail('a@example.com'))!.id;
+    expect((await w.hub.productsOf(aId))!.some((p) => p === 'jualanlab')).toBe(true);
+    expect((await w.admin('resolveClaim', { claimId: aClaim.id, approve: true })).status).toBe(409); // already resolved
+
+    const bClaim = pending.find((c: any) => c.period === 'quarter');
+    expect((await w.admin('resolveClaim', { claimId: bClaim.id, approve: false })).body).toEqual({ ok: true });
+    const bId = (await w.store.getAccountByEmail('b@example.com'))!.id;
+    expect(await w.hub.productsOf(bId)).toEqual([]); // rejected: no subscription granted
+
+    expect((await w.admin('claims')).body.claims).toEqual([]); // both resolved, none pending
+    expect((await w.admin('resolveClaim', { claimId: 'nope' })).status).toBe(404);
+  });
+
+  it('grants a subscription from now, and a second grant extends it from its own paid-through date, not from now', async () => {
+    const w = await world();
+    await w.signIn('a@example.com');
+    w.cookie = '';
+    const now = Date.parse('2026-10-20T02:00:00.000Z');
+    const g1 = await w.admin('grant', { email: 'a@example.com', period: 'year' });
+    expect(g1.status).toBe(200);
+    const until1 = new Date(now + 365 * 86400_000).toISOString();
+    expect(g1.body).toEqual({ ok: true, until: until1 });
+    const id = (await w.store.getAccountByEmail('a@example.com'))!.id;
+    expect((await w.hub.productsOf(id))!.sort()).toEqual(['jualanlab', `kedai:${until1}`]);
+    // Renewing early (SUB-01): extends from the existing paid-through date, so no time is lost.
+    const g2 = await w.admin('grant', { email: 'a@example.com', period: 'quarter' });
+    expect(g2.body).toEqual({ ok: true, until: new Date(Date.parse(until1) + 91 * 86400_000).toISOString() });
+    expect((await w.admin('grant', { email: 'nobody@example.com', period: 'year' })).status).toBe(404);
+    expect((await w.admin('grant', { email: 'a@example.com', period: 'nope' })).status).toBe(400);
+  });
+
+  it('refuses to grant a subscription to a complimentary or already for-life account', async () => {
+    const w = await world();
+    await w.signIn('mamu@example.com'); // complimentary; must exist as an account to be looked up by email
+    w.cookie = '';
+    expect((await w.admin('grant', { email: 'mamu@example.com', period: 'year' })).status).toBe(409);
+    await w.signIn('lama@example.com');
+    w.cookie = '';
+    const id = (await w.store.getAccountByEmail('lama@example.com'))!.id;
+    await w.store.addEntitlement({ id: 'life', accountId: id, product: 'jualanlab', source: 'purchase', orderId: null, ulCode: null, createdAt: '2026-10-01T00:00:00.000Z', revokedAt: null, expiresAt: null, remindedFor: null });
+    expect((await w.admin('grant', { email: 'lama@example.com', period: 'year' })).status).toBe(409);
   });
 });
 

@@ -173,7 +173,7 @@ export const PRIVACY: Record<'ms' | 'en', LegalDoc> = {
 export const TERMS: Record<'ms' | 'en', LegalDoc> = {
   ms: {
     title: 'Terma Penggunaan',
-    updated: 'Dikemas kini 23 Oktober 2026',
+    updated: 'Dikemas kini 17 Disember 2026',
     intro: 'Terma ini terpakai apabila anda menggunakan aplikasi smeLab oleh Digital Sambal, termasuk UntungLab dan JualanLab, serta akaun smeLab. Dengan menggunakannya, anda bersetuju dengan terma ini.',
     sections: [
       {
@@ -185,16 +185,15 @@ export const TERMS: Record<'ms' | 'en', LegalDoc> = {
       {
         heading: 'Pembelian',
         bullets: [
-          'Setiap aplikasi dibeli sekali, tanpa langganan bulanan: satu aplikasi, kedua-duanya sekali (pakej), atau aplikasi kedua pada harga pemilik. Harga ditunjuk sebelum anda membayar.',
+          'UntungLab dibeli sekali, tanpa langganan bulanan. Harga ditunjuk sebelum anda membayar, dan bayaran dibuat melalui ToyyibPay (FPX); aplikasi dibuka pada akaun anda selepas ToyyibPay mengesahkan bayaran.',
           'UntungLab: lesen seumur hidup (selagi produk beroperasi), untuk 2 peranti.',
-          'JualanLab: kedai baharu mendapat versi penuh percuma selama 30 hari, tanpa caj automatik; selepas itu Pelan Percuma (kaunter, hingga 10 item aktif, tanpa kedai online) melainkan POS penuh dibeli; POS penuh (sekali bayar) untuk satu kedai. Kedai online ialah langganan Kedai Online (RM19.90 sebulan atau RM199 setahun) untuk pemilik POS penuh, dibayar sendiri tanpa caj automatik; jika tidak diperbaharui, kedai berhenti menerima pesanan dan data kekal.',
-          'Bayaran dibuat melalui ToyyibPay (FPX). Aplikasi dibuka pada akaun anda selepas ToyyibPay mengesahkan bayaran.',
+          'JualanLab: kedai baharu mendapat versi penuh percuma selama 30 hari, tanpa caj automatik. Selepas itu, JualanLab ialah langganan setahun (RM99) atau suku tahun (RM29.70), merangkumi kaunter dengan semua item dan kedai online sekali. Langganan dibayar terus ke akaun bank kami melalui pindahan bank (tiada caj automatik, tiada kad), disahkan secara manual dengan kod rujukan akaun anda. Jika tidak diperbaharui, kedai online berhenti menerima pesanan serta-merta, dan kaunter kembali ke Pelan Percuma (hingga 10 item aktif) selepas tempoh pertimbangan 3 hari; data anda kekal sepanjang masa.',
         ],
       },
       {
         heading: 'Bayaran balik',
         paragraphs: [
-          `Dalam 7 hari selepas pembelian, emel ${CONTACT_EMAIL} (atau balas emel resit) dan kami akan memulangkan bayaran penuh. Aplikasi yang dibayar ditutup semula: lesen UntungLab dibatalkan, dan kedai JualanLab kembali ke Pelan Percuma tanpa memadam jualan. Pakej dipulangkan sebagai satu pembelian.`,
+          `UntungLab: dalam 7 hari selepas pembelian, emel ${CONTACT_EMAIL} (atau balas emel resit) dan kami akan memulangkan bayaran penuh; lesen UntungLab dibatalkan semula. Langganan JualanLab dibayar terus ke akaun bank kami; untuk bayaran balik, hubungi kami melalui WhatsApp seperti yang ditunjukkan dalam Akaun saya.`,
         ],
       },
       {
@@ -244,7 +243,7 @@ export const TERMS: Record<'ms' | 'en', LegalDoc> = {
   },
   en: {
     title: 'Terms of Use',
-    updated: 'Updated 23 October 2026',
+    updated: 'Updated 17 December 2026',
     intro: 'These terms apply when you use smeLab apps by Digital Sambal, including UntungLab and JualanLab, and the smeLab account. By using them you agree to these terms.',
     sections: [
       {
@@ -256,16 +255,15 @@ export const TERMS: Record<'ms' | 'en', LegalDoc> = {
       {
         heading: 'Purchases',
         bullets: [
-          'Each app is bought once, with no monthly subscription: one app, both together (bundle), or the second app at the owner price. The price is shown before you pay.',
+          'UntungLab is bought once, with no monthly subscription. The price is shown before you pay, and payment is made through ToyyibPay (FPX); the app opens on your account once ToyyibPay confirms the payment.',
           'UntungLab: lifetime licence (for as long as the product operates), for 2 devices.',
-          'JualanLab: new shops get the full version free for 30 days, with no automatic charge; after that the Free plan (counter, up to 10 active items, no online store) unless the full POS is bought; the full POS (paid once) is for one shop. The online store is the Kedai Online subscription (RM19.90 a month or RM199 a year) for full POS owners, paid by you with no automatic charge; if it is not renewed, the store stops taking orders and your data stays.',
-          'Payment is made through ToyyibPay (FPX). Apps open on your account once ToyyibPay confirms the payment.',
+          'JualanLab: new shops get the full version free for 30 days, with no automatic charge. After that, JualanLab is a yearly (RM99) or quarterly (RM29.70) subscription, covering the full counter and the online store together. The subscription is paid straight to our bank account by bank transfer (no automatic charge, no card), confirmed by hand using your account\u2019s reference code. If it is not renewed, the online store stops taking orders at once, and the counter drops to the Free plan (up to 10 active items) after a 3-day grace period; your data stays throughout.',
         ],
       },
       {
         heading: 'Refunds',
         paragraphs: [
-          `Within 7 days of purchase, email ${CONTACT_EMAIL} (or reply to your receipt) and we will refund you in full. The paid app closes again: the UntungLab licence is cancelled, and the JualanLab shop goes back to the Free plan without deleting sales. A bundle is refunded as one purchase.`,
+          `UntungLab: within 7 days of purchase, email ${CONTACT_EMAIL} (or reply to your receipt) and we will refund you in full; the UntungLab licence is cancelled again. The JualanLab subscription is paid straight to our bank account; for a refund, contact us on WhatsApp as shown in My account.`,
         ],
       },
       {

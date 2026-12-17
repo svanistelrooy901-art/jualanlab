@@ -49,5 +49,36 @@ export function createHubMailer(opts: { apiKey: string; senderEmail: string; sen
         ].join('\n'),
       );
     },
+    async notifyAdminOfClaim(to, info) {
+      const rm = `RM${(info.amountSen / 100).toFixed(2)}`;
+      const period = info.period === 'year' ? 'setahun' : 'suku tahun';
+      await send(
+        to,
+        `JualanLab: tuntutan bayaran ${rm} (${info.reference})`,
+        [
+          `Seorang penjual kata dia telah bayar langganan JualanLab (${period}, ${rm}).`,
+          '',
+          `Akaun: ${info.email}`,
+          `Rujukan: ${info.reference}`,
+          '',
+          `Semak bank, lalu luluskan atau tolak di /api/admin/claims (atau papan admin).`,
+          `${info.baseUrl}/akaun`,
+        ].join('\n'),
+      );
+    },
+    async sendRenewalReminder(to, info) {
+      const until = info.until.slice(0, 10);
+      await send(
+        to,
+        'Langganan JualanLab tamat tidak lama lagi',
+        [
+          `Langganan JualanLab anda tamat pada ${until}.`,
+          '',
+          `Perbaharui di ${info.baseUrl}/akaun supaya kaunter dan kedai online anda terus berjalan.`,
+          '',
+          'smeLab oleh Digital Sambal',
+        ].join('\n'),
+      );
+    },
   };
 }
