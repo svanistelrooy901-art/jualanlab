@@ -102,10 +102,6 @@ describe('what an account owns', () => {
     const got = (await w.hub.redeem(codeOf((await w.call('GET', masuk())).location), 'jualanlab', JL_CALLBACK))!;
     expect(got.products).toEqual(['untunglab']);
     expect(await w.hub.untungLabCodeOf(got.account.id)).toBe('UL-ABCD-EFGH-JKMN');
-    // So JualanLab is offered at the owner price.
-    const page = await w.call('GET', '/');
-    expect(page.body).toContain('Owner price');
-    expect(page.body).toContain('/beli?item=jualanlab">');
   });
 
   it('UntungLab unreachable at sign-in: the licence is picked up later', async () => {
@@ -119,74 +115,44 @@ describe('what an account owns', () => {
     expect(await w.hub.productsOf(id)).toEqual(['untunglab']);
   });
 
-  it('owner and testers own every app without paying', async () => {
+  it('the owner owns every app without paying', async () => {
     const w = await makeHub();
     await w.signIn('mamu@example.com');
     const got = (await w.hub.redeem(codeOf((await w.call('GET', masuk())).location), 'jualanlab', JL_CALLBACK))!;
     expect(got.products.sort()).toEqual(['jualanlab', 'kedai', 'untunglab']);
   });
 
-  it('Kedai Online (KS-01): early buyers for life, a paid period until it ends, nothing otherwise', async () => {
+  it('on lapse, the online store closes at once but the counter keeps a 3-day grace (SUB-07)', async () => {
     const w = await makeHub();
     await w.signIn('aina@example.com');
     const id = (await w.store.getAccountByEmail('aina@example.com'))!.id;
     expect(await w.hub.productsOf(id)).toEqual([]);
-    await w.d1.prepare("INSERT INTO kedai_access (account_id, until, source, updated_at) VALUES (?, NULL, 'early_buyer', ?)").bind(id, '2026-10-23T16:00:00.000Z').run();
-    expect(await w.hub.productsOf(id)).toEqual(['kedai']);
-    await w.d1.prepare("UPDATE kedai_access SET until = '2099-01-01T00:00:00.000Z', source = 'subscription' WHERE account_id = ?").bind(id).run();
-    expect(await w.hub.productsOf(id)).toEqual(['kedai:2099-01-01T00:00:00.000Z']);
-    await w.d1.prepare("UPDATE kedai_access SET until = '2020-01-01T00:00:00.000Z' WHERE account_id = ?").bind(id).run();
+    // For life (one-time or early-access buyer): both the counter and the store, always.
+    await w.store.addEntitlement({ id: 'e1', accountId: id, product: 'jualanlab', source: 'purchase', orderId: null, ulCode: null, createdAt: '2026-10-01T00:00:00.000Z', revokedAt: null, expiresAt: null, remindedFor: null });
+    expect((await w.hub.productsOf(id))!.sort()).toEqual(['jualanlab', 'kedai']);
+    // A subscription, paid through a date still ahead: both, with the store's token carrying that date.
+    const until = new Date(Date.parse('2026-10-20T02:00:00.000Z') + 10_000).toISOString();
+    await w.store.setEntitlementExpiry('e1', until);
+    expect((await w.hub.productsOf(id))!.sort()).toEqual(['jualanlab', `kedai:${until}`]);
+    // Just past that date, inside the counter's 3-day grace: the store closes at once, the counter stays full.
+    w.advance(11_000);
+    expect(await w.hub.productsOf(id)).toEqual(['jualanlab']);
+    // Past the grace too: the counter drops to Free as well.
+    w.advance(4 * 86400_000);
     expect(await w.hub.productsOf(id)).toEqual([]);
   });
 });
 
-describe('buying one app, the second app, or both', () => {
-  it('prices: early bird while places last, owner price for the second app, combo only when owning neither', () => {
+describe('buying UntungLab', () => {
+  it('prices: early bird while places last, then the normal price; owned refuses, not on sale refuses', () => {
     const none = new Set<'untunglab' | 'jualanlab'>();
-    const used = { untunglab: 0, jualanlab: 0 };
-    expect(offerFor('untunglab', none, used, CONFIG)).toMatchObject({ amountSen: 3900, kind: 'early', fullSen: 4900 });
-    expect(offerFor('untunglab', none, { ...used, untunglab: 1 }, CONFIG)).toMatchObject({ amountSen: 4900, kind: 'normal' });
-    expect(offerFor('jualanlab', new Set(['untunglab']), used, CONFIG)).toMatchObject({ amountSen: 2900, kind: 'second' });
-    expect(offerFor('combo', none, used, CONFIG)).toMatchObject({ amountSen: 7500, kind: 'combo', fullSen: 9800, products: ['untunglab', 'jualanlab'] });
-    expect(offerFor('combo', new Set(['untunglab']), used, CONFIG)).toBe('owns_one');
-    expect(offerFor('untunglab', new Set(['untunglab']), used, CONFIG)).toBe('owned');
-    // Before JualanLab's launch: the combo is early access; JualanLab alone waits, except at the owner price.
-    const early = { ...CONFIG, onSale: { untunglab: true, jualanlab: false, combo: true } };
-    expect(offerFor('jualanlab', none, used, early)).toBe('not_on_sale');
-    expect(offerFor('combo', none, used, early)).toMatchObject({ amountSen: 7500, kind: 'combo' });
-    expect(offerFor('jualanlab', new Set(['untunglab']), used, early)).toMatchObject({ amountSen: 2900, kind: 'second' });
-    expect(offerFor('combo', none, used, { ...early, onSale: { untunglab: true, jualanlab: false, combo: false } })).toBe('not_on_sale');
-  });
-
-  it('the combo: pay, ToyyibPay confirms, both apps open, an UntungLab licence is issued, one receipt', async () => {
-    const w = await makeHub();
-    await w.signIn();
-    expect((await w.call('GET', '/beli?item=combo')).body).toContain('RM75');
-    const c = await w.call('POST', '/api/checkout', { item: 'combo', name: 'Kak Ros', phone: '012-345 6789' });
-    expect(c.body).toMatchObject({ payUrl: 'https://toyyibpay.test/bill1', amountSen: 7500 });
-    // Not paid yet: nothing opens.
-    expect((await w.call('GET', `/api/orders/${c.body.orderId}`)).body.status).toBe('pending');
-    w.pay(c.body.orderId);
-    const done = await w.call('GET', `/api/orders/${c.body.orderId}`);
-    expect(done.body).toMatchObject({ status: 'paid', item: 'combo', ulCode: 'UL-NEW0-AAAA-BBBB' });
-    expect(w.ulIssued).toEqual([{ name: 'Kak Ros', email: 'kak.ros@example.com', code: 'UL-NEW0-AAAA-BBBB' }]);
-    await w.call('GET', `/api/orders/${c.body.orderId}`);
-    expect(w.receipts).toEqual([{ to: 'kak.ros@example.com', item: 'combo', amountSen: 7500, ulCode: 'UL-NEW0-AAAA-BBBB' }]);
-    const id = (await w.hub.redeem(codeOf((await w.call('GET', masuk())).location), 'jualanlab', JL_CALLBACK))!.account.id;
-    expect((await w.hub.productsOf(id))!.sort()).toEqual(['jualanlab', 'untunglab']);
-    expect(await w.hub.untungLabCodeOf(id)).toBe('UL-NEW0-AAAA-BBBB');
-    // Owned now: buying again is refused.
-    expect((await w.call('POST', '/api/checkout', { item: 'jualanlab', name: 'Kak Ros', phone: '0123456789' })).body.error).toBe('owned');
-  });
-
-  it('the second app at the owner price; JualanLab alone issues no UntungLab licence', async () => {
-    const w = await makeHub();
-    await w.signIn('lama@example.com');
-    const c = await w.call('POST', '/api/checkout', { item: 'jualanlab', name: 'Lama', phone: '0123456789' });
-    expect(c.body.amountSen).toBe(2900);
-    w.pay(c.body.orderId);
-    expect((await w.call('GET', `/api/orders/${c.body.orderId}`)).body).toMatchObject({ status: 'paid', ulCode: null });
-    expect(w.ulIssued).toEqual([]);
+    expect(offerFor('untunglab', none, 0, CONFIG)).toMatchObject({ amountSen: 3900, kind: 'early', fullSen: 4900 });
+    expect(offerFor('untunglab', none, 1, CONFIG)).toMatchObject({ amountSen: 4900, kind: 'normal' });
+    expect(offerFor('untunglab', new Set(['untunglab']), 0, CONFIG)).toBe('owned');
+    expect(offerFor('untunglab', none, 0, { ...CONFIG, onSale: { untunglab: false } })).toBe('not_on_sale');
+    // JualanLab and the old combo no longer go through checkout at all (SUB-01, SUB-02).
+    expect(offerFor('jualanlab', none, 0, CONFIG)).toBe('not_on_sale');
+    expect(offerFor('combo', none, 0, CONFIG)).toBe('not_on_sale');
   });
 
   it('the ToyyibPay callback: checked hash, and still asks ToyyibPay before opening anything', async () => {
@@ -219,17 +185,6 @@ describe('buying one app, the second app, or both', () => {
     expect(w.ulIssued).toHaveLength(1);
   });
 
-  it('early access: the combo before JualanLab launches gives UntungLab now and JualanLab on the account for launch day', async () => {
-    const w = await makeHub({ onSale: { untunglab: true, jualanlab: false, combo: true } });
-    await w.signIn();
-    const c = await w.call('POST', '/api/checkout', { item: 'combo', name: 'Kak Ros', phone: '0123456789' });
-    expect(c.body.amountSen).toBe(7500);
-    w.pay(c.body.orderId);
-    expect((await w.call('GET', `/api/orders/${c.body.orderId}`)).body).toMatchObject({ status: 'paid', ulCode: 'UL-NEW0-AAAA-BBBB' });
-    expect((await w.call('GET', '/akaun')).body).toContain('Opens on launch day, Sunday 25 October 2026');
-    expect((await w.call('POST', '/api/checkout', { item: 'jualanlab', name: 'Kak Ros', phone: '0123456789' })).body.error).toBe('owned');
-  });
-
   it('checks the name and phone, and needs a signed-in account', async () => {
     const w = await makeHub();
     expect((await w.call('POST', '/api/checkout', { item: 'untunglab', name: 'A B', phone: '0123456789' })).status).toBe(401);
@@ -242,7 +197,7 @@ describe('buying one app, the second app, or both', () => {
 });
 
 describe('claiming an UntungLab licence by its code (A-13)', () => {
-  it('a licence bought under another email joins this account once, and unlocks the owner price', async () => {
+  it('a licence bought under another email joins this account once', async () => {
     const w = await makeHub();
     await w.signIn('baru@example.com');
     expect((await w.call('GET', '/akaun')).body).toContain('id="claim"');
@@ -256,7 +211,6 @@ describe('claiming an UntungLab licence by its code (A-13)', () => {
     const page = (await w.call('GET', '/akaun')).body as string;
     expect(page).not.toContain('id="claim"');
     expect(page).toContain('UL-ABCD-EFGH-JKMN');
-    expect((await w.call('GET', '/')).body).toContain('/beli?item=jualanlab'); // owner price on offer
     expect((await w.call('POST', '/api/untunglab/claim', { code: 'UL-ABCD-EFGH-JKMN' })).body.error).toBe('already_yours');
 
     // The same code cannot go on a second account, not even the one with the buyer's own email.
@@ -277,61 +231,38 @@ describe('claiming an UntungLab licence by its code (A-13)', () => {
   });
 });
 
-describe('real-payment test price (A-14)', () => {
-  it('only a tester can buy JualanLab alone at the test price, before launch too', async () => {
-    const w = await makeHub({ onSale: { untunglab: true, jualanlab: false, combo: true }, testers: { emails: ['uji@example.com'], jualanlabSen: 100 } });
-    await w.signIn('orang@example.com');
-    expect((await w.call('POST', '/api/checkout', { item: 'jualanlab', name: 'Orang', phone: '0123456789' })).body.error).toBe('not_on_sale');
-    w.cookie = '';
-    await w.signIn('uji@example.com');
-    const c = await w.call('POST', '/api/checkout', { item: 'jualanlab', name: 'Uji', phone: '0123456789' });
-    expect(c.body).toMatchObject({ amountSen: 100 });
-    w.pay(c.body.orderId);
-    expect((await w.call('GET', `/api/orders/${c.body.orderId}`)).body).toMatchObject({ status: 'paid', amountSen: 100 });
-    expect((await w.store.listEntitlements((await w.store.getAccountByEmail('uji@example.com'))!.id)).map((e) => e.product)).toEqual(['jualanlab']);
-  });
-});
-
 describe('pages', () => {
-  it('the sales page lists four apps, two in development with notify-me, and prices for the two available', async () => {
-    const w = await makeHub({ onSale: { untunglab: true, jualanlab: false, combo: true } });
+  it('the sales page lists four apps, two in development with notify-me, UntungLab for sale and the JualanLab subscription', async () => {
+    const w = await makeHub();
     const page = (await w.call('GET', '/')).body as string;
     for (const name of ['UntungLab', 'JualanLab', 'PromoLab', 'KiraLab']) expect(page).toContain(name);
     expect(page).toContain('data-waitlist="promolab"');
     expect(page).toContain('data-waitlist="kiralab"');
     expect(page).toContain('/beli?item=untunglab');
+    // JualanLab (SUB-01, SUB-02) and the old combo no longer go through checkout.
     expect(page).not.toContain('/beli?item=jualanlab');
-    // The combo is on sale now as early access.
-    expect(page).toContain('/beli?item=combo');
-    expect(page).toContain('Early access');
-    expect(page).toContain('Launching Sunday 25 October 2026');
+    expect(page).not.toContain('/beli?item=combo');
+    expect(page).toContain('RM99');
+    expect(page).toContain('RM29.70');
+    expect(page).toContain('Sign in to subscribe');
     expect((await w.call('POST', '/api/waitlist', { email: 'Minat@Example.com', app: 'promolab' })).status).toBe(200);
     expect(await w.d1.prepare('SELECT email, app FROM waitlist').all()).toMatchObject({ results: [{ email: 'minat@example.com', app: 'promolab' }] });
   });
 
-  it('"Mula Percuma": UntungLab through its click counter; JualanLab only once it is launched', async () => {
+  it('"Mula Percuma" on both apps, always: JualanLab has no pre-launch gate any more', async () => {
     const startFree = (page: string) => [...page.matchAll(/<a class="btn(?: sm)?" href="([^"]+)"><span lang="ms">Mula Percuma<\/span>/g)].map((m) => m[1]);
-    const before = await makeHub({
-      onSale: { untunglab: true, jualanlab: false, combo: true },
-      apps: { ...CONFIG.apps, untunglab: { ...CONFIG.apps.untunglab, tryUrl: 'https://beli.untunglab.space/mula' } },
-    });
-    // Card and section for UntungLab; nothing for JualanLab before launch.
-    expect(startFree((await before.call('GET', '/')).body)).toEqual(['https://beli.untunglab.space/mula', 'https://beli.untunglab.space/mula']);
-    const after = await makeHub();
-    expect(startFree((await after.call('GET', '/')).body)).toEqual([
-      'https://untunglab.space', 'https://jualan.untunglab.space', 'https://untunglab.space', 'https://jualan.untunglab.space',
+    const w = await makeHub({ apps: { ...CONFIG.apps, untunglab: { ...CONFIG.apps.untunglab, tryUrl: 'https://beli.untunglab.space/mula' } } });
+    expect(startFree((await w.call('GET', '/')).body)).toEqual([
+      'https://beli.untunglab.space/mula', 'https://jualan.untunglab.space', 'https://beli.untunglab.space/mula', 'https://jualan.untunglab.space',
     ]);
   });
 
-  it('hero is the free-month offer: waiting list before launch, start link after', async () => {
-    const before = (await (await makeHub({ onSale: { untunglab: true, jualanlab: false, combo: true } })).call('GET', '/')).body;
-    const hero = (page: string) => page.slice(page.indexOf('id="percuma"'), page.indexOf('class="apps"'));
-    expect(hero(before)).toContain('percuma sebulan.');
-    expect(hero(before)).toContain('data-waitlist="jualanlab"');
-    expect(hero(before)).not.toContain('Mula percuma 1 bulan');
-    const after = (await (await makeHub()).call('GET', '/')).body;
-    expect(hero(after)).toContain('<a class="btn" href="https://jualan.untunglab.space"><span lang="ms">Mula percuma 1 bulan</span>');
-    expect(hero(after)).not.toContain('data-waitlist');
+  it('hero is the free-month offer, with a start link straight away', async () => {
+    const page = (await (await makeHub()).call('GET', '/')).body;
+    const hero = (p: string) => p.slice(p.indexOf('id="percuma"'), p.indexOf('class="apps"'));
+    expect(hero(page)).toContain('percuma sebulan.');
+    expect(hero(page)).toContain('<a class="btn" href="https://jualan.untunglab.space"><span lang="ms">Mula percuma 1 bulan</span>');
+    expect(hero(page)).not.toContain('data-waitlist');
   });
 
   it('privacy and terms are public, and the page script is served', async () => {
@@ -340,6 +271,62 @@ describe('pages', () => {
     expect((await w.call('GET', '/terma')).body).toContain('Terms of Use');
     expect((await w.call('GET', '/hub.js')).status).toBe(200);
     expect((await w.call('GET', '/akaun')).location).toBe('/masuk?next=%2Fakaun');
+  });
+});
+
+describe('JualanLab subscription: claiming by bank transfer, and renewal reminders (SUB-09, SUB-10)', () => {
+  it('a seller claims a payment: validated, refused while permanent or already pending, rate-limited; Mamu is emailed', async () => {
+    const w = await makeHub();
+    await w.signIn('aina@example.com');
+    expect((await w.call('POST', '/api/subscribe/claim', { period: 'nope' })).body.error).toBe('bad_period');
+    expect((await w.call('POST', '/api/subscribe/claim', { period: 'year' })).status).toBe(200);
+    expect(w.claimNotices).toHaveLength(1);
+    expect(w.claimNotices[0]).toMatchObject({ to: 'mamu@example.com', email: 'aina@example.com', period: 'year', amountSen: 9900 });
+    expect(w.claimNotices[0]!.reference).toMatch(/^JL-/);
+    // A second claim is refused while the first is still pending.
+    expect((await w.call('POST', '/api/subscribe/claim', { period: 'quarter' })).body.error).toBe('claim_pending');
+    // Rate limited at 5 an hour (3 calls so far; 2 more reach it, the 6th is refused).
+    for (let i = 0; i < 2; i++) await w.call('POST', '/api/subscribe/claim', { period: 'year' });
+    expect((await w.call('POST', '/api/subscribe/claim', { period: 'year' })).body.error).toBe('too_many_requests');
+  });
+
+  it('a complimentary or already for-life account cannot claim a subscription', async () => {
+    const w = await makeHub();
+    await w.signIn('mamu@example.com'); // complimentary
+    expect((await w.call('POST', '/api/subscribe/claim', { period: 'year' })).body.error).toBe('already_permanent');
+    w.cookie = '';
+    await w.signIn('lama@example.com');
+    const id = (await w.store.getAccountByEmail('lama@example.com'))!.id;
+    await w.store.addEntitlement({ id: 'life', accountId: id, product: 'jualanlab', source: 'purchase', orderId: null, ulCode: null, createdAt: '2026-10-01T00:00:00.000Z', revokedAt: null, expiresAt: null, remindedFor: null });
+    expect((await w.call('POST', '/api/subscribe/claim', { period: 'year' })).body.error).toBe('already_permanent');
+  });
+
+  it('sends one reminder inside the 7-day-before to 3-day-grace window, and never twice for the same date', async () => {
+    const w = await makeHub();
+    await w.signIn('aina@example.com');
+    const id = (await w.store.getAccountByEmail('aina@example.com'))!.id;
+    const now = Date.parse('2026-10-20T02:00:00.000Z');
+    const until = new Date(now + 5 * 86400_000).toISOString(); // 5 days out: inside the window
+    await w.store.addEntitlement({ id: 'sub', accountId: id, product: 'jualanlab', source: 'subscription', orderId: null, ulCode: null, createdAt: '2026-10-01T00:00:00.000Z', revokedAt: null, expiresAt: until, remindedFor: null });
+    await w.hub.sendRenewalReminders();
+    expect(w.reminders).toEqual([{ to: 'aina@example.com', until }]);
+    // Running it again the same day does not send a second reminder for the same paid-through date.
+    await w.hub.sendRenewalReminders();
+    expect(w.reminders).toHaveLength(1);
+  });
+
+  it('outside the window (too early, or past the grace), no reminder goes out', async () => {
+    const w = await makeHub();
+    const now = Date.parse('2026-10-20T02:00:00.000Z');
+    await w.signIn('far@example.com');
+    const farId = (await w.store.getAccountByEmail('far@example.com'))!.id;
+    await w.store.addEntitlement({ id: 'far', accountId: farId, product: 'jualanlab', source: 'subscription', orderId: null, ulCode: null, createdAt: '2026-10-01T00:00:00.000Z', revokedAt: null, expiresAt: new Date(now + 30 * 86400_000).toISOString(), remindedFor: null });
+    w.cookie = '';
+    await w.signIn('late@example.com');
+    const lateId = (await w.store.getAccountByEmail('late@example.com'))!.id;
+    await w.store.addEntitlement({ id: 'late', accountId: lateId, product: 'jualanlab', source: 'subscription', orderId: null, ulCode: null, createdAt: '2026-10-01T00:00:00.000Z', revokedAt: null, expiresAt: new Date(now - 10 * 86400_000).toISOString(), remindedFor: null });
+    await w.hub.sendRenewalReminders();
+    expect(w.reminders).toEqual([]);
   });
 });
 

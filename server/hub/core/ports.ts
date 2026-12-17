@@ -19,11 +19,28 @@ export interface Entitlement {
   id: string;
   accountId: string;
   product: Product;
-  source: 'purchase' | 'untunglab_licence';
+  source: 'purchase' | 'untunglab_licence' | 'subscription';
   orderId: string | null;
   ulCode: string | null;
   createdAt: string;
   revokedAt: string | null;
+  /** NULL = for life (one-time buyers, early-access buyers, comp accounts). Set = paid-through date (jualanlab subscription). */
+  expiresAt: string | null;
+  /** The expiresAt value a "renew soon" email was last sent for, so it is sent once per renewal cycle. */
+  remindedFor: string | null;
+}
+
+export type ClaimPeriod = 'year' | 'quarter';
+
+/** A seller's claim to have paid JualanLab's subscription by bank transfer; Mamu approves or rejects it in admin. */
+export interface RenewalClaim {
+  id: string;
+  accountId: string;
+  period: ClaimPeriod;
+  amountSen: number;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+  resolvedAt: string | null;
 }
 
 export interface Order {
@@ -55,8 +72,6 @@ export interface LoginCode {
 
 export interface HubStore {
   getAccount(id: string): Promise<Account | null>;
-  /** Kedai Online access beyond the free month (KS-01); until null = for life. */
-  kedaiAccess(accountId: string): Promise<{ until: string | null; source: string } | null>;
   getAccountByEmail(email: string): Promise<Account | null>;
   getAccountByGoogleSub(sub: string): Promise<Account | null>;
   createAccount(a: Account): Promise<void>;
@@ -86,6 +101,17 @@ export interface HubStore {
   /** Adds an entitlement unless the account already owns that product. True when added. */
   addEntitlement(e: Entitlement): Promise<boolean>;
   setEntitlementUlCode(id: string, ulCode: string): Promise<void>;
+  setEntitlementExpiry(id: string, expiresAt: string | null): Promise<void>;
+  setEntitlementReminded(id: string, expiresAt: string): Promise<void>;
+  /** Live jualanlab subscriptions (expiresAt set, not for life), for the renewal-reminder cron. */
+  listExpiringSubscriptions(): Promise<Entitlement[]>;
+
+  createClaim(c: RenewalClaim): Promise<void>;
+  getClaim(id: string): Promise<RenewalClaim | null>;
+  listClaimsForAccount(accountId: string): Promise<RenewalClaim[]>;
+  listPendingClaims(limit: number): Promise<RenewalClaim[]>;
+  /** True only for the call that changed it (already resolved: false). */
+  resolveClaim(id: string, status: 'approved' | 'rejected', at: string): Promise<boolean>;
 
   createOrder(o: Order): Promise<void>;
   getOrder(id: string): Promise<Order | null>;
@@ -99,7 +125,7 @@ export interface HubStore {
   addToWaitlist(email: string, app: string, at: string): Promise<void>;
 
   // ---------- admin (read-only numbers and single-buyer actions) ----------
-  adminStats(recent: number): Promise<HubStats>;
+  adminStats(recent: number, now: string): Promise<HubStats>;
   getEntitlement(id: string): Promise<Entitlement | null>;
   /** True only for the call that changed it (already revoked: false). */
   revokeEntitlement(id: string, at: string): Promise<boolean>;
@@ -120,6 +146,8 @@ export interface HubStats {
   waitlist: Record<'promolab' | 'kiralab' | 'jualanlab', number>;
   /** Orders and paid orders by `?src=` tag, most orders first; null = no tag. */
   bySource: { source: string | null; orders: number; paid: number }[];
+  /** JualanLab subscription claims waiting on Mamu, oldest first. */
+  pendingClaims: RenewalClaim[];
   /** Newest first, no phone numbers. */
   recent: { id: string; name: string; email: string; item: Item; priceKind: PriceKind; amountSen: number; status: Order['status']; createdAt: string; paidAt: string | null; ulCode: string | null; source: string | null }[];
 }
@@ -127,6 +155,10 @@ export interface HubStats {
 export interface HubMailer {
   sendLoginCode(to: string, code: string, lang: 'ms' | 'en'): Promise<void>;
   sendReceipt(to: string, info: { name: string; item: Item; amountSen: number; orderId: string; ulCode: string | null; baseUrl: string; jualanLabOpen: boolean }): Promise<void>;
+  /** To Mamu: a seller says they have paid JualanLab's subscription by bank transfer. */
+  notifyAdminOfClaim(to: string, info: { email: string; period: ClaimPeriod; amountSen: number; reference: string; baseUrl: string }): Promise<void>;
+  /** To the seller: their JualanLab subscription ends soon. */
+  sendRenewalReminder(to: string, info: { until: string; baseUrl: string }): Promise<void>;
 }
 
 /** UntungLab's licence server (admin API), to find a buyer's licence by email and to issue one for a purchase. */
@@ -154,8 +186,25 @@ export interface HubDeps {
 export interface ProductPrice {
   normalSen: number;
   earlySen: number;
-  /** Early-bird places for this product (for UntungLab: those left when smeLab took over its sales). */
+  /** Early-bird places for this product (those left when smeLab took over its sales). */
   earlySlots: number;
+}
+
+/** JualanLab's subscription (no more one-time price, combo or early bird for it; UntungLab is unchanged). */
+export interface JualanLabSubPrice {
+  yearSen: number;
+  quarterSen: number;
+}
+
+/** Where a seller sends the bank transfer, and how Mamu is told about it. All plain Worker vars, never secrets. */
+export interface SubscriptionConfig {
+  bankName: string;
+  bankAccountNo: string;
+  bankAccountName: string;
+  /** Digits only (country code, no +), for a wa.me link. */
+  whatsapp: string;
+  /** Where a new renewal claim is emailed. */
+  claimNotifyEmail: string;
 }
 
 export interface HubConfig {
@@ -171,15 +220,11 @@ export interface HubConfig {
   apps: Record<AppId, { url: string; redirectUris: string[]; tryUrl?: string }>;
   /** Owner and testers: own every app without paying (lower-case emails). */
   complimentaryEmails: string[];
-  /** Testing a real payment (A-14): these accounts may buy JualanLab alone at this price, launched or not. Everyone else sees the normal offer. */
-  testers?: { emails: string[]; jualanlabSen: number };
-  prices: Record<Product, ProductPrice> & { secondAppSen: number; comboSen: number };
-  /**
-   * What can be bought now. JualanLab alone (and as the second app) only from its launch; the combo earlier, as early
-   * access (Mamu, 15 Oct): UntungLab opens at once, JualanLab on launch day.
-   */
-  onSale: Record<Item, boolean>;
+  prices: { untunglab: ProductPrice; jualanlab: JualanLabSubPrice };
+  /** Whether UntungLab can still be bought now (a kill switch; always true in production today). */
+  onSale: { untunglab: boolean };
   toyyibSecret: string;
+  subscription: SubscriptionConfig;
   /** Bearer token for /api/admin/* (the UntungLab admin page). Unset: the admin API is off. */
   adminToken?: string;
   /** Pages allowed to call the admin API from a browser (CORS), e.g. https://beli.untunglab.space */

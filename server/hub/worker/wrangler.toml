@@ -29,15 +29,15 @@ UNTUNGLAB_TRY_URL = "https://beli.untunglab.space/mula" # "try it free": counted
 UNTUNGLAB_PRICE_SEN = "4900"
 UNTUNGLAB_EARLY_PRICE_SEN = "3900"
 UNTUNGLAB_EARLY_SLOTS = "15"
-JUALANLAB_PRICE_SEN = "4900"
-JUALANLAB_EARLY_PRICE_SEN = "3900"
-JUALANLAB_EARLY_SLOTS = "15"
-SECOND_APP_PRICE_SEN = "2900"
-COMBO_PRICE_SEN = "7500"
-# JualanLab alone on sale from its launch, Sunday 25 October 2026 (T-07).
-JUALANLAB_ON_SALE = "1"
-COMBO_ON_SALE = "1"
-# ToyyibPay: same account as UntungLab and JualanLab; smeLab's own category (Mamu, 15 Oct).
+# JualanLab subscription (Mamu, 17 Dec 2026): paid by bank transfer, no payment gateway. Fill in Mamu's own details below.
+JUALANLAB_SUB_YEAR_SEN = "9900"
+JUALANLAB_SUB_QUARTER_SEN = "2970"
+SUB_BANK_NAME = ""
+SUB_BANK_ACCOUNT_NO = ""
+SUB_BANK_ACCOUNT_NAME = ""
+SUB_WHATSAPP = ""                                     # digits only, country code, no +, e.g. 60123456789
+SUB_CLAIM_NOTIFY_EMAIL = ""                            # where Mamu is emailed about a new renewal claim
+# ToyyibPay: same account as UntungLab; smeLab's own category (Mamu, 15 Oct). JualanLab no longer sells through it.
 TOYYIB_BASE_URL = "https://toyyibpay.com"
 TOYYIB_CATEGORY = "3x368dnb"
 UNTUNGLAB_API = "https://beli.untunglab.space"
@@ -45,7 +45,7 @@ UNTUNGLAB_API = "https://beli.untunglab.space"
 ADMIN_ORIGINS = "https://beli.untunglab.space"
 
 # Secrets (never in this file), pushed by CI from the repository secrets:
-#   BREVO_API_KEY, CODE_PEPPER, TOYYIB_SECRET, UNTUNGLAB_ADMIN_TOKEN, ADMIN_TOKEN, COMP_EMAILS, TESTER_EMAILS
+#   BREVO_API_KEY, CODE_PEPPER, TOYYIB_SECRET, UNTUNGLAB_ADMIN_TOKEN, ADMIN_TOKEN, COMP_EMAILS
 
 [[routes]]
 pattern = "smelab.untunglab.space"
@@ -53,3 +53,7 @@ custom_domain = true
 
 [observability]
 enabled = true
+
+[triggers]
+# Daily: emails sellers whose JualanLab subscription is due within 7 days (Mamu, 17 Dec 2026). 1am UTC = 9am MYT.
+crons = ["0 1 * * *"]

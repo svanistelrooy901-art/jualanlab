@@ -34,8 +34,7 @@ Optional repository secrets (each one is pushed to the Worker only when set):
 | `UNTUNGLAB_ADMIN_TOKEN` | UntungLab's `ADMIN_TOKEN`: smeLab finds licences bought before smeLab and issues UntungLab codes for new orders |
 | `SMELAB_ADMIN_TOKEN` | smeLab's admin API for the UntungLab admin page (A-15). A long random text, different from the other admin tokens. Pushed to the smeLab Worker as `ADMIN_TOKEN`. Without it the API is off. |
 | `JUALANLAB_ADMIN_TOKEN` | The same for JualanLab (pushed to its Worker as `ADMIN_TOKEN`). Another long random text. |
-| `COMP_EMAILS` | Comma-separated emails that own every smeLab app free (owner, testers); also lets them into JualanLab before launch |
-| `TESTER_EMAILS` | JualanLab before launch: emails that may sign in but get only what they buy, to test buying with a real payment |
+| `COMP_EMAILS` | Comma-separated emails that own every smeLab app free (owner, testers) |
 
 With those set, every push to `main` applies new migrations to both databases and deploys smeLab, then JualanLab.
 Steps 1, 2 and 4 below still apply; step 3 is replaced by the secrets.
@@ -83,7 +82,7 @@ npx wrangler deploy
 
 ```
 npm run dev:api     # JualanLab API on :8787 and smeLab on :8790, SQLite in .dev/, email codes shown on screen,
-                    # paying is instant; SMELAB=0 for JualanLab's own sign-in, JUALANLAB_ON_SALE=1 to sell it alone
+                    # paying is instant; SMELAB=0 for JualanLab's own sign-in
 npm run dev         # app on :5173, /api proxied to :8787
 ```
 
@@ -92,7 +91,14 @@ npm run dev         # app on :5173, /api proxied to :8787
 - `CODE_PEPPER` must never change after launch without accepting that codes in flight stop working (sessions are unaffected).
 - Security headers (including Content-Security-Policy) and caching for the app's static files are in `public/_headers`;
   smeLab sets its own headers on every page it serves.
-- At JualanLab's launch: `PRELAUNCH = "0"` in `server/worker/wrangler.toml` and `JUALANLAB_ON_SALE = "1"` in
-  `server/hub/worker/wrangler.toml`, then push.
 - When `smelab.my` is registered: add it as a zone, change the `[[routes]]` pattern and `PUBLIC_BASE_URL` in
   `server/hub/worker/wrangler.toml` and `SMELAB_URL` in `server/worker/wrangler.toml`; keep the old address redirecting.
+- **JualanLab subscription (Mamu, 17 Dec 2026).** JualanLab is a subscription (RM99/year or RM29.70/quarter) paid
+  straight to Mamu's own bank account — no payment gateway for it. Before this goes live, Mamu must fill in, in
+  `server/hub/worker/wrangler.toml`: `SUB_BANK_NAME`, `SUB_BANK_ACCOUNT_NO`, `SUB_BANK_ACCOUNT_NAME` (shown to
+  sellers on the account page) and `SUB_WHATSAPP` (digits only, country code, no `+`, e.g. `60123456789` — the
+  WhatsApp number sellers send their transfer receipt to) and `SUB_CLAIM_NOTIFY_EMAIL` (where a new renewal claim
+  is emailed; can be the same as `BREVO_SENDER_EMAIL`'s inbox). A daily cron (`[triggers]` in that same
+  `wrangler.toml`) emails sellers 7 days before their subscription is due. Renewal claims are approved or rejected
+  with the admin API (`POST /api/admin/claims` to list pending ones, `POST /api/admin/resolveClaim` to approve or
+  reject one, `POST /api/admin/grant` to grant or extend a subscription directly) using the `ADMIN_TOKEN` secret.

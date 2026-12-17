@@ -22,12 +22,17 @@ export const CONFIG: HubConfig = {
   complimentaryEmails: ['mamu@example.com'],
   prices: {
     untunglab: { normalSen: 4900, earlySen: 3900, earlySlots: 1 },
-    jualanlab: { normalSen: 4900, earlySen: 3900, earlySlots: 2 },
-    secondAppSen: 2900,
-    comboSen: 7500,
+    jualanlab: { yearSen: 9900, quarterSen: 2970 },
   },
-  onSale: { untunglab: true, jualanlab: true, combo: true },
+  onSale: { untunglab: true },
   toyyibSecret: 'toyyib-secret',
+  subscription: {
+    bankName: 'Test Bank',
+    bankAccountNo: '1234567890',
+    bankAccountName: 'Mamu Test',
+    whatsapp: '60123456789',
+    claimNotifyEmail: 'mamu@example.com',
+  },
 };
 
 export async function makeHub(over: Partial<HubConfig> = {}) {
@@ -36,6 +41,8 @@ export async function makeHub(over: Partial<HubConfig> = {}) {
   const store = new SqlHubStore(d1);
   const codes: { to: string; code: string }[] = [];
   const receipts: { to: string; item: string; amountSen: number; ulCode: string | null }[] = [];
+  const claimNotices: { to: string; email: string; period: string; amountSen: number; reference: string }[] = [];
+  const reminders: { to: string; until: string }[] = [];
   const bills = new Map<string, { orderId: string; amountSen: number; paid: boolean }>();
   const toyyib: ToyyibClient = {
     async createBill(i) {
@@ -64,6 +71,12 @@ export async function makeHub(over: Partial<HubConfig> = {}) {
       },
       async sendReceipt(to, info) {
         receipts.push({ to, item: info.item, amountSen: info.amountSen, ulCode: info.ulCode });
+      },
+      async notifyAdminOfClaim(to, info) {
+        claimNotices.push({ to, email: info.email, period: info.period, amountSen: info.amountSen, reference: info.reference });
+      },
+      async sendRenewalReminder(to, info) {
+        reminders.push({ to, until: info.until });
       },
     },
     google: { verify: async (t) => googleTokens.get(t) ?? null },
@@ -116,7 +129,7 @@ export async function makeHub(over: Partial<HubConfig> = {}) {
   }
 
   return {
-    hub, store, d1, call, signIn, codes, receipts, bills, ulLicences, ulIssued, googleTokens,
+    hub, store, d1, call, signIn, codes, receipts, claimNotices, reminders, bills, ulLicences, ulIssued, googleTokens,
     setUlDown: (v: boolean) => (ulDown = v),
     pay(orderId: string) {
       for (const b of bills.values()) if (b.orderId === orderId) b.paid = true;

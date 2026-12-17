@@ -4,7 +4,7 @@
  */
 import { PRIVACY, TERMS, type LegalDoc } from '../../../src/legal/content';
 import type { Offer } from './offers';
-import type { Account, Entitlement, HubConfig, Item, Order, Product } from './ports';
+import type { Account, Entitlement, HubConfig, Item, Order, Product, RenewalClaim } from './ports';
 
 export type Lang = 'ms' | 'en';
 
@@ -147,84 +147,63 @@ const FOOTER = `<footer><div class="wrap">${L('smeLab oleh Digital Sambal. Aplik
 export interface SalesPageInput {
   lang: Lang;
   account: Account | null;
-  offers: Record<Item, Offer | string>;
+  offer: Offer | string;
   cfg: HubConfig;
 }
 
+/** Order history only (checkout and purchases list): 'jualanlab' and 'combo' can still show up from before 17 Dec 2026. */
 const ITEM_NAME: Record<Item, [string, string]> = {
   untunglab: ['UntungLab', 'UntungLab'],
   jualanlab: ['JualanLab POS penuh', 'JualanLab full POS'],
   combo: ['UntungLab + JualanLab', 'UntungLab + JualanLab'],
 };
 
-function priceCard(item: Item, offer: Offer | string, cfg: HubConfig): string {
-  const name = L(...ITEM_NAME[item]);
-  const lists: Record<Item, [string, string][]> = {
-    untunglab: [
-      ['Kos sebenar setiap menu, termasuk operasi dan masa', 'Real cost of every item, running costs and time included'],
-      ['Cadangan harga ikut margin', 'Price suggestions by margin'],
-      ['2 peranti, data kekal di telefon', '2 devices, data stays on your phone'],
-    ],
-    jualanlab: [
-      ['Kaunter dengan margin setiap item', 'Counter with every item’s margin'],
-      ['Buka dan Tutup Hari, Duit ikut sampul, Mod Bazar', 'Open and Close Day, Money Envelopes, Bazaar Mode'],
-      ['Terima harga terus dari UntungLab', 'Prices straight from UntungLab'],
-    ],
-    combo: [
-      ['Kedua-dua aplikasi, satu akaun', 'Both apps, one account'],
-      ['Harga dan margin mengalir dari UntungLab ke kaunter', 'Prices and margins flow from UntungLab to the counter'],
-      ['Satu bayaran, tiada langganan', 'One payment, no subscription'],
-    ],
-  };
-  const items = `<ul>${lists[item].map(([m, e]) => `<li>${L(m, e)}</li>`).join('')}</ul>`;
-  let money = '';
-  let action = '';
+/** UntungLab: unchanged, one-time with an early-bird price for the first buyers. */
+function untungLabPriceCard(offer: Offer | string, cfg: HubConfig): string {
+  const items = [
+    ['Kos sebenar setiap menu, termasuk operasi dan masa', 'Real cost of every item, running costs and time included'],
+    ['Cadangan harga ikut margin', 'Price suggestions by margin'],
+    ['2 peranti, data kekal di telefon', '2 devices, data stays on your phone'],
+  ] as const;
+  const list = `<ul>${items.map(([m, e]) => `<li>${L(m, e)}</li>`).join('')}</ul>`;
+  let money: string;
+  let action: string;
   if (typeof offer === 'string') {
-    if (offer === 'owned') {
-      action = `<p class="owned">${L('Sudah dalam akaun anda', 'Already on your account')}</p>`;
-    } else if (offer === 'owns_one') {
-      action = `<p class="note">${L('Anda sudah ada satu aplikasi. Beli yang satu lagi pada harga pemilik, ' + rm(cfg.prices.secondAppSen) + '.', 'You already own one app. Get the other at the owner price, ' + rm(cfg.prices.secondAppSen) + '.')}</p>`;
-    } else {
-      // Not on sale yet: still show the launch price, with what it saves.
-      const jl = cfg.prices.jualanlab;
-      const comboFull = cfg.prices.untunglab.normalSen + jl.normalSen;
-      money = item === 'untunglab'
-        ? ''
-        : item === 'combo'
-          ? `<span class="pill on">${L('Jimat ' + rm(comboFull - cfg.prices.comboSen), 'Save ' + rm(comboFull - cfg.prices.comboSen))}</span><div class="amt">${rm(cfg.prices.comboSen)}<s>${rm(comboFull)}</s></div>`
-          : jl.earlySlots > 0 && jl.earlySen < jl.normalSen
-            ? `<span class="pill on">${L('Harga Early Bird', 'Early Bird price')}</span><div class="amt">${rm(jl.earlySen)}<s>${rm(jl.normalSen)}</s></div>`
-            : `<div class="amt">${rm(jl.normalSen)}</div>`;
-      action = `<span class="pill soon">${L('Dilancarkan Ahad, 25 Oktober 2026', 'Launching Sunday 25 October 2026')}</span>`;
-    }
+    money = `<div class="amt">${rm(cfg.prices.untunglab.normalSen)}</div>`;
+    action = offer === 'owned' ? `<p class="owned">${L('Sudah dalam akaun anda', 'Already on your account')}</p>` : `<p class="note">${L('Belum boleh dibeli buat masa ini.', 'Not on sale right now.')}</p>`;
   } else {
     const was = offer.fullSen > offer.amountSen ? `<s>${rm(offer.fullSen)}</s>` : '';
-    const why =
-      offer.kind === 'early'
-        ? `<span class="pill on">${L('Harga Early Bird', 'Early Bird price')}</span>`
-        : offer.kind === 'second'
-          ? `<span class="pill on">${L('Harga pemilik', 'Owner price')}</span>`
-          : offer.kind === 'combo'
-            ? `<span class="pill on">${L('Jimat ' + rm(offer.fullSen - offer.amountSen), 'Save ' + rm(offer.fullSen - offer.amountSen))}</span>`
-            : '';
-    // Before JualanLab's launch, buying it (in the combo, or at the owner price) is early access.
-    const early = item !== 'untunglab' && !cfg.onSale.jualanlab;
-    const earlyNote = early
-      ? `<p class="note"><span class="pill on">${L('Akses awal', 'Early access')}</span> ${L('UntungLab dibuka sebaik bayar. JualanLab dibuka pada hari pelancaran, Ahad 25 Oktober 2026.', 'UntungLab opens as soon as you pay. JualanLab opens on launch day, Sunday 25 October 2026.')}</p>`
-      : '';
-    money = `${why}<div class="amt">${rm(offer.amountSen)}${was}</div>${earlyNote}`;
-    action = `<a class="btn" href="/beli?item=${item}">${L('Beli', 'Buy')} ${rm(offer.amountSen)}</a>`;
+    const why = offer.kind === 'early' ? `<span class="pill on">${L('Harga Early Bird', 'Early Bird price')}</span>` : '';
+    money = `${why}<div class="amt">${rm(offer.amountSen)}${was}</div>`;
+    action = `<a class="btn" href="/beli?item=untunglab">${L('Beli', 'Buy')} ${rm(offer.amountSen)}</a>`;
   }
-  return `<div class="price${item === 'combo' ? ' best' : ''}"><h3>${name}</h3>${money}<p class="note">${L('Bayar sekali. Tiada langganan bulanan.', 'Pay once. No monthly subscription.')}</p>${items}${action}</div>`;
+  return `<div class="price"><h3>UntungLab</h3>${money}<p class="note">${L('Bayar sekali. Tiada langganan.', 'Pay once. No subscription.')}</p>${list}${action}</div>`;
+}
+
+/**
+ * JualanLab: a subscription (RM99/tahun or RM29.70/suku tahun), paid by bank transfer, folding in the online
+ * store (Mamu, 17 Dec 2026). No checkout here — only a signed-in account can submit a transfer claim, in /akaun.
+ */
+function jualanLabSubCard(account: Account | null, cfg: HubConfig): string {
+  const items = [
+    ['Kaunter dengan margin setiap item, dan kedai online', 'Counter with every item’s margin, and the online store'],
+    ['Buka dan Tutup Hari, Duit ikut sampul, Mod Bazar', 'Open and Close Day, Money Envelopes, Bazaar Mode'],
+    ['Terima harga terus dari UntungLab', 'Prices straight from UntungLab'],
+  ] as const;
+  const list = `<ul>${items.map(([m, e]) => `<li>${L(m, e)}</li>`).join('')}</ul>`;
+  const money = `<div class="amt">${rm(cfg.prices.jualanlab.yearSen)}<span class="muted small" style="font-weight:600"> / ${L('tahun', 'year')}</span></div><p class="note">${L('atau', 'or')} ${rm(cfg.prices.jualanlab.quarterSen)} / ${L('suku tahun', 'quarter')}</p>`;
+  const action = account
+    ? `<a class="btn" href="/akaun#langganan">${L('Langgan di Akaun saya', 'Subscribe in My account')}</a>`
+    : `<a class="btn" href="/masuk?next=%2Fakaun">${L('Log masuk untuk langgan', 'Sign in to subscribe')}</a>`;
+  return `<div class="price best"><h3>JualanLab</h3>${money}<p class="note">${L('Bayar sendiri melalui pindahan bank. Tiada caj automatik.', 'Pay yourself by bank transfer. No automatic charge.')}</p>${list}${action}</div>`;
 }
 
 const feat = (cls: string, rev: boolean, tagM: string, tagE: string, hM: string, hE: string, pM: string, pE: string, img: string, alt: string) =>
   `<div class="feat ${cls}${rev ? ' rev' : ''}"><div class="t"><div class="tag">${L(tagM, tagE)}</div><h3>${L(hM, hE)}</h3><p>${L(pM, pE)}</p></div><div><div class="phone"><img src="/sales/${img}" alt="${esc(alt)}" loading="lazy" width="540" height="1168"></div></div></div>`;
 
 export function salesPage(p: SalesPageInput): string {
-  const { cfg, offers } = p;
-  const jlOn = cfg.onSale.jualanlab;
-  // "Mula Percuma": UntungLab's free version (through its click counter when set); JualanLab's Free plan from launch.
+  const { cfg, offer } = p;
+  // "Mula Percuma": UntungLab's free version (through its click counter when set); JualanLab's free month.
   const ulTry = esc(cfg.apps.untunglab.tryUrl || cfg.apps.untunglab.url);
   const jlTry = esc(cfg.apps.jualanlab.tryUrl || cfg.apps.jualanlab.url);
   const startFree = (href: string) => `<a class="btn sm" href="${href}">${L('Mula Percuma', 'Start Free')}</a>`;
@@ -236,7 +215,7 @@ export function salesPage(p: SalesPageInput): string {
   const body = `${topBar(p.account, `<a class="btn sm wide-only" href="#harga">${L('Harga', 'Prices')}</a>`)}
 <div class="hero"><div class="wrap">
  <div class="offer" id="percuma">
-  <div class="eyebrow"><span class="badge">${L('Percuma 1 bulan', 'Free for 1 month')}</span> ${L('Tawaran pelancaran JualanLab', 'JualanLab launch offer')}</div>
+  <div class="eyebrow"><span class="badge">${L('Percuma 1 bulan', 'Free for 1 month')}</span> ${L('Tawaran JualanLab', 'JualanLab offer')}</div>
   <h1>${L('JualanLab versi penuh, <em>percuma sebulan.</em>', 'JualanLab full version, <em>free for a month.</em>')}</h1>
   <p class="lead">${L('Kaunter jualan dan kedai online anda sendiri, dengan semua ciri dibuka selama 30 hari. Tiada kad. Tiada komitmen.', 'Your own sales counter and online store, with every feature unlocked for 30 days. No card. No commitment.')}</p>
   <ul class="ticks">
@@ -244,14 +223,12 @@ export function salesPage(p: SalesPageInput): string {
    <li>${L('Kedai online: pesanan dan pra-tempahan', 'Online store: orders and pre-orders')}</li>
    <li>${L('Mod Bazar dan Duit ikut sampul', 'Bazaar Mode and Money Envelopes')}</li>
   </ul>
-  ${jlOn
-    ? `<div class="cta"><a class="btn" href="${jlTry}">${L('Mula percuma 1 bulan', 'Start your free month')}</a><a class="btn ghost" href="#jualanlab">${L('Lihat JualanLab', 'See JualanLab')}</a></div>`
-    : `<p class="when">${L('Dibuka pada hari pelancaran, Ahad 25 Oktober 2026. Tinggalkan emel, kami beritahu anda dahulu.', 'Opens on launch day, Sunday 25 October 2026. Leave your email and we will tell you first.')}</p>${notify('jualanlab')}`}
-  <p class="fine">${L(`Selepas 30 hari: POS penuh sekali bayar (${rm(cfg.prices.jualanlab.normalSen)}) untuk kaunter dengan semua item, dan Kedai Online RM19.90 sebulan atau RM199 setahun untuk kekalkan kedai online. Atau teruskan pelan Free (kaunter, 10 item). Tiada caj automatik. Jualan dan data anda kekal.`, `After 30 days: the full POS with one payment (${rm(cfg.prices.jualanlab.normalSen)}) for the counter with every item, and Kedai Online at RM19.90 a month or RM199 a year to keep your online store. Or stay on the Free plan (counter, 10 items). No automatic charge. Your sales and data stay.`)}</p>
+  <div class="cta"><a class="btn" href="${jlTry}">${L('Mula percuma 1 bulan', 'Start your free month')}</a><a class="btn ghost" href="#jualanlab">${L('Lihat JualanLab', 'See JualanLab')}</a></div>
+  <p class="fine">${L(`Selepas 30 hari: langganan ${rm(cfg.prices.jualanlab.yearSen)} setahun atau ${rm(cfg.prices.jualanlab.quarterSen)} suku tahun, untuk kaunter dengan semua item dan kedai online sekali. Bayar sendiri melalui pindahan bank; tiada caj automatik. Atau teruskan pelan Free (kaunter, 10 item, tiada kedai online). Jualan dan data anda kekal.`, `After 30 days: a subscription at ${rm(cfg.prices.jualanlab.yearSen)} a year or ${rm(cfg.prices.jualanlab.quarterSen)} a quarter, for the counter with every item and the online store together. You pay yourself by bank transfer; no automatic charge. Or stay on the Free plan (counter, 10 items, no online store). Your sales and data stay.`)}</p>
  </div>
  <div class="apps">
   ${app('untunglab', 'UntungLab', 'UntungLab', `<span class="pill on">${L('Tersedia', 'Available')}</span>`, 'Kos sebenar setiap menu dan harga yang patut dijual.', 'The real cost of every item and the price to charge.', `<div class="acts">${startFree(ulTry)}<a class="go" href="#untunglab">${L('Lihat UntungLab', 'See UntungLab')} →</a></div>`)}
-  ${app('jualanlab', 'JualanLab', 'JualanLab', jlOn ? `<span class="pill on">${L('Tersedia', 'Available')}</span>` : `<span class="pill soon">${L('Ahad, 25 Okt 2026', 'Sunday 25 Oct 2026')}</span>`, 'Kaunter jualan yang tahu untung setiap item.', 'A sales counter that knows the profit on every item.', `<div class="acts">${jlOn ? startFree(jlTry) : ''}<a class="go" href="#jualanlab">${L('Lihat JualanLab', 'See JualanLab')} →</a></div>`)}
+  ${app('jualanlab', 'JualanLab', 'JualanLab', `<span class="pill on">${L('Tersedia', 'Available')}</span>`, 'Kaunter jualan yang tahu untung setiap item.', 'A sales counter that knows the profit on every item.', `<div class="acts">${startFree(jlTry)}<a class="go" href="#jualanlab">${L('Lihat JualanLab', 'See JualanLab')} →</a></div>`)}
   ${app('promolab', 'PromoLab', 'PromoLab', `<span class="pill dev">${L('Dalam pembangunan', 'In development')}</span>`, 'Promosi dan pelanggan setia, disambung dengan jualan anda.', 'Promotions and loyal customers, linked to your sales.', notify('promolab'))}
   ${app('kiralab', 'KiraLab', 'KiraLab', `<span class="pill dev">${L('Dalam pembangunan', 'In development')}</span>`, 'Buku akaun ringkas, sedia untuk LHDN.', 'Simple bookkeeping, ready for LHDN.', notify('kiralab'))}
  </div>
@@ -278,43 +255,30 @@ export function salesPage(p: SalesPageInput): string {
 
 <section class="jl" id="jualanlab"><div class="wrap">
  <div class="apphead">${APP_ICON.jualanlab}<h2>JualanLab</h2></div>
- <p class="sub">${L('Kaunter jualan untuk telefon anda, yang tahu untung setiap item kerana harganya datang dari UntungLab.', 'A sales counter on your phone that knows the profit on every item, because its prices come from UntungLab.')}${jlOn ? '' : ` <b>${L('Dilancarkan Ahad, 25 Oktober 2026.', 'Launching Sunday 25 October 2026.')}</b>`}</p>
+ <p class="sub">${L('Kaunter jualan untuk telefon anda, yang tahu untung setiap item kerana harganya datang dari UntungLab.', 'A sales counter on your phone that knows the profit on every item, because its prices come from UntungLab.')}</p>
  ${feat('jl', false, 'Kaunter', 'Counter', 'Jual pantas. Nampak margin setiap item.', 'Sell fast. See every item’s margin.', 'Ketik item, terima tunai dengan baki, QR DuitNow atau e-wallet. Diskaun 5, 10 atau 15% dengan margin baharu dikira terus.', 'Tap items, take cash with change, DuitNow QR or e-wallet. Discounts of 5, 10 or 15% with the new margin worked out on the spot.', 'jl-kaunter.jpg', 'JualanLab: kaunter')}
  ${feat('jl', true, 'Tutup Hari', 'Close Day', 'Duit ikut sampul.', 'Money Envelopes.', 'Buka dan Tutup Hari walaupun lepas tengah malam. Kira tunai, dan asingkan modal untuk beli bahan semula daripada untung anda.', 'Open and Close Day, even past midnight. Count the cash, and set apart the capital to buy ingredients again from your profit.', 'jl-tutup.jpg', 'JualanLab: Tutup Hari')}
  ${feat('jl', false, 'Mod Bazar', 'Bazaar Mode', 'Butang besar untuk bazar dan pasar malam.', 'Big buttons for bazaars and night markets.', 'Satu ketikan untuk setiap item dan bayaran. Berfungsi tanpa internet; jualan dihantar bila talian kembali.', 'One tap per item and per payment. Works without internet; sales are sent when the connection is back.', 'jl-bazar.jpg', 'JualanLab: Mod Bazar')}
  ${feat('jl', true, 'Resit', 'Receipts', 'Resit gambar terus ke WhatsApp.', 'Picture receipts straight to WhatsApp.', 'Kongsi resit yang kemas kepada pelanggan, dan muat turun jualan anda dalam CSV bila-bila masa.', 'Share a tidy receipt with your customer, and download your sales as CSV any time.', 'jl-resit.jpg', 'JualanLab: resit')}
- ${feat('jl', false, 'Kedai Online', 'Online store', 'Kedai online sendiri. Pesanan terus masuk.', 'Your own online store. Orders come straight in.', 'Kongsi pautan dan QR kedai anda. Pelanggan pilih menu, pesan untuk hari ini atau pra-tempah, dan bayar dengan DuitNow QR anda. Pesanan masuk ke app dengan bunyi dan notifikasi. RM19.90 sebulan, percuma 30 hari pertama.', 'Share your store link and QR. Customers pick from your menu, order for today or pre-order, and pay with your DuitNow QR. Orders arrive in the app with a sound and a notification. RM19.90 a month, free for the first 30 days.', 'jl-kedai.jpg', 'JualanLab: kedai online')}
- ${jlOn ? `<div class="trybar"><a class="btn" href="${jlTry}">${L('Mula Percuma', 'Start Free')}</a><span class="muted small">${L('Versi penuh percuma sebulan. Selepas itu, pelan Free (kaunter, 10 item), POS penuh sekali bayar, dan Kedai Online RM19.90 sebulan untuk kedai online.', 'Full version free for a month. After that, the Free plan (counter, 10 items), the full POS with one payment, and Kedai Online at RM19.90 a month for the online store.')}</span></div>` : ''}
- ${jlOn ? '' : `<div class="card" style="margin-top:10px"><b>${L('Mahu tahu bila JualanLab dilancarkan?', 'Want to know when JualanLab launches?')}</b>${notify('jualanlab').replace('class="notify"', 'class="notify" style="margin-top:10px"').replace(/class="msg small"/, 'class="msg small"')}</div>`}
+ ${feat('jl', false, 'Kedai Online', 'Online store', 'Kedai online sendiri, termasuk dalam langganan.', 'Your own online store, included in the subscription.', 'Kongsi pautan dan QR kedai anda. Pelanggan pilih menu, pesan untuk hari ini atau pra-tempah, dan bayar dengan DuitNow QR anda. Pesanan masuk ke app dengan bunyi dan notifikasi.', 'Share your store link and QR. Customers pick from your menu, order for today or pre-order, and pay with your DuitNow QR. Orders arrive in the app with a sound and a notification.', 'jl-kedai.jpg', 'JualanLab: kedai online')}
+ <div class="trybar"><a class="btn" href="${jlTry}">${L('Mula Percuma', 'Start Free')}</a><span class="muted small">${L('Versi penuh percuma sebulan. Selepas itu, langganan setahun atau suku tahun (kaunter dan kedai online sekali), atau pelan Free (kaunter, 10 item).', 'Full version free for a month. After that, a yearly or quarterly subscription (counter and online store together), or the Free plan (counter, 10 items).')}</span></div>
 </div></section>
 
 <section class="alt" id="harga"><div class="wrap">
  <div class="eyebrow" style="color:#0B63CE">${L('Harga', 'Prices')}</div>
- <h2>${L('Beli satu, atau <em>kedua-duanya sekali</em>.', 'Buy one, or <em>both together</em>.')}</h2>
- <p class="sub">${L(`Sudah ada satu aplikasi? Yang kedua hanya ${rm(cfg.prices.secondAppSen)}, terus pada akaun anda.`, `Already own one app? The second is only ${rm(cfg.prices.secondAppSen)}, straight on your account.`)}</p>
- <div class="prices">${priceCard('untunglab', offers.untunglab, cfg)}${priceCard('jualanlab', offers.jualanlab, cfg)}${priceCard('combo', offers.combo, cfg)}</div>
- <div class="price kedai" style="margin-top:14px"><h3>${L('Kedai Online', 'Kedai Online')} <span class="pill on">${L('Langganan', 'Subscription')}</span></h3>
-  <div class="amt">RM19.90<span class="muted small" style="font-size:.9rem;font-weight:600"> / ${L('bulan', 'month')}</span></div>
-  <p class="note">${L('atau RM199 setahun (jimat 2 bulan). Untuk pemilik POS penuh JualanLab. 30 hari pertama percuma bersama versi penuh.', 'or RM199 a year (two months free). For JualanLab full POS owners. The first 30 days are free with the full version.')}</p>
-  <ul>
-   <li>${L('Kedai online dengan pautan dan QR anda sendiri', 'Your own online store link and QR')}</li>
-   <li>${L('Pesanan, pra-tempahan dan batch, stok', 'Orders, pre-orders and batches, stock')}</li>
-   <li>${L('Pelanggan bayar dengan DuitNow QR kedai anda', 'Customers pay with your DuitNow QR')}</li>
-   <li>${L('Ciri baharu kedai masuk terus, tanpa caj tambahan', 'New store features included, at no extra charge')}</li>
-  </ul>
-  <p class="note"><span class="pill soon">${L('Akan datang', 'Coming soon')}</span> ${L('Bayaran online melalui payment gateway, dan penghantaran terus dari app: Lalamove, EasyParcel dan lain-lain.', 'Online payment through a payment gateway, and delivery booked from the app: Lalamove, EasyParcel and more.')}</p>
-  <p class="note">${L('Tiada caj automatik: bayar sendiri melalui FPX. Langganan dibuka dalam app sebelum percuma sebulan anda tamat.', 'No automatic charge: you pay through FPX yourself. Subscribing opens in the app before your free month ends.')}</p>
- </div>
- <p class="muted small" style="margin-top:16px">${L('Bayaran selamat melalui ToyyibPay (FPX). Bayaran balik penuh dalam 7 hari.', 'Secure payment through ToyyibPay (FPX). Full refund within 7 days.')}</p>
+ <h2>${L('Kira kos dengan UntungLab. <em>Jual dengan JualanLab.</em>', 'Work out costs with UntungLab. <em>Sell with JualanLab.</em>')}</h2>
+ <div class="prices">${untungLabPriceCard(offer, cfg)}${jualanLabSubCard(p.account, cfg)}</div>
+ <p class="muted small" style="margin-top:16px">${L('UntungLab: bayaran selamat melalui ToyyibPay (FPX), bayaran balik penuh dalam 7 hari. JualanLab: langganan dibayar terus ke akaun bank Mamu — lihat cara bayar di Akaun saya selepas log masuk.', 'UntungLab: secure payment through ToyyibPay (FPX), full refund within 7 days. JualanLab: the subscription is paid straight to Mamu\u2019s bank account — see how to pay in My account once signed in.')}</p>
 </div></section>
 
 <section class="faq"><div class="wrap" style="max-width:46rem">
  <h2>${L('Soalan lazim', 'FAQ')}</h2>
  ${faq('Apa itu akaun smeLab?', 'What is a smeLab account?', 'Satu akaun (emel anda) untuk semua aplikasi smeLab. Log masuk sekali; aplikasi lain terus terbuka. Semua pembelian anda ada pada akaun itu.', 'One account (your email) for every smeLab app. Sign in once; the other apps open straight away. All your purchases sit on that account.')}
- ${faq('Saya sudah beli UntungLab dengan kod lesen. Perlu buat apa?', 'I already bought UntungLab with a licence code. What do I do?', 'Tiada apa-apa. Kod anda terus berfungsi. Jika anda log masuk ke smeLab dengan emel yang sama, lesen anda muncul dalam akaun dan anda layak harga pemilik untuk JualanLab. Guna emel lain? Masukkan kod lesen anda di Akaun saya.', 'Nothing. Your code keeps working. If you sign in to smeLab with the same email, your licence shows in your account and you get the owner price for JualanLab. Using another email? Enter your licence code under My account.')}
- ${faq('Apa jadi selepas percuma sebulan JualanLab?', 'What happens after the free month of JualanLab?', 'Tiada caj automatik dan tiada kad diperlukan. Beli POS penuh sekali bayar untuk kekalkan kaunter dengan semua item. Kedai online pula ialah langganan Kedai Online: RM19.90 sebulan atau RM199 setahun, untuk pemilik POS penuh. Jika anda tidak beli apa-apa, akaun anda ke pelan Free: kaunter dengan 10 item, tanpa kedai online. Jualan dan data anda kekal, dan kedai dibuka semula sebaik anda melanggan.', 'No automatic charge and no card needed. Buy the full POS with one payment to keep the counter with every item. The online store is the Kedai Online subscription: RM19.90 a month or RM199 a year, for full POS owners. If you buy nothing, your account moves to the Free plan: the counter with 10 items, no online store. Your sales and data stay, and the store reopens as soon as you subscribe.')}
- ${faq('Adakah ada yuran bulanan?', 'Is there a monthly fee?', 'UntungLab dan POS penuh JualanLab dibayar sekali sahaja. Hanya kedai online JualanLab (Kedai Online) ialah langganan: RM19.90 sebulan atau RM199 setahun, bermula selepas percuma sebulan. Tiada caj automatik: anda bayar sendiri melalui FPX setiap bulan atau tahun.', 'UntungLab and the JualanLab full POS are paid for once. Only the JualanLab online store (Kedai Online) is a subscription: RM19.90 a month or RM199 a year, starting after the free month. No automatic charge: you pay through FPX each month or year.')}
- ${faq('Bagaimana dengan bayaran balik?', 'What about refunds?', 'Dalam 7 hari selepas pembelian, emel admin@digitalsambal.space atau balas emel resit anda, dan kami pulangkan bayaran penuh.', 'Within 7 days of purchase, email admin@digitalsambal.space or reply to your receipt, and we refund you in full.')}
+ ${faq('Saya sudah beli UntungLab dengan kod lesen. Perlu buat apa?', 'I already bought UntungLab with a licence code. What do I do?', 'Tiada apa-apa. Kod anda terus berfungsi. Jika anda log masuk ke smeLab dengan emel yang sama, lesen anda muncul dalam akaun secara automatik. Guna emel lain? Masukkan kod lesen anda di Akaun saya.', 'Nothing. Your code keeps working. If you sign in to smeLab with the same email, your licence shows in your account automatically. Using another email? Enter your licence code under My account.')}
+ ${faq('Macam mana saya bayar langganan JualanLab?', 'How do I pay for the JualanLab subscription?', 'Log masuk dan buka Akaun saya: anda akan nampak butiran akaun bank Mamu dan kod rujukan anda. Pindahkan RM99 (setahun) atau RM29.70 (suku tahun) dengan kod rujukan itu, hantar resit melalui butang WhatsApp, lalu tekan "Saya dah bayar". Mamu sahkan dan langganan anda terus aktif.', 'Sign in and open My account: you will see Mamu\u2019s bank details and your reference code. Transfer RM99 (a year) or RM29.70 (a quarter) with that reference, send the receipt through the WhatsApp button, then tap "I\u2019ve paid". Mamu confirms it and your subscription is active right away.')}
+ ${faq('Apa jadi selepas percuma sebulan JualanLab?', 'What happens after the free month of JualanLab?', 'Tiada caj automatik dan tiada kad diperlukan. Langgan RM99 setahun atau RM29.70 suku tahun (lihat soalan di atas) untuk kekalkan kaunter dengan semua item dan kedai online sekali. Jika anda tidak langgan, kedai online tutup serta-merta dan kaunter kembali ke pelan Free (10 item) selepas tempoh pertimbangan 3 hari. Jualan dan data anda kekal, dan semuanya dibuka semula sebaik anda langgan.', 'No automatic charge and no card needed. Subscribe at RM99 a year or RM29.70 a quarter (see the question above) to keep the counter with every item and the online store together. If you do not subscribe, the online store closes at once and the counter drops to the Free plan (10 items) after a 3-day grace period. Your sales and data stay, and everything reopens as soon as you subscribe.')}
+ ${faq('Adakah ada yuran bulanan?', 'Is there a monthly fee?', 'UntungLab dibayar sekali sahaja. JualanLab ialah langganan setahun (RM99) atau suku tahun (RM29.70) — tiada pilihan bulanan. Tiada caj automatik: anda bayar sendiri melalui pindahan bank setiap kali langganan tamat.', 'UntungLab is paid for once. JualanLab is a yearly (RM99) or quarterly (RM29.70) subscription — there is no monthly option. No automatic charge: you pay yourself by bank transfer each time the subscription is due.')}
+ ${faq('Bagaimana dengan bayaran balik?', 'What about refunds?', 'Dalam 7 hari selepas pembelian UntungLab, emel admin@digitalsambal.space atau balas emel resit anda, dan kami pulangkan bayaran penuh. Untuk JualanLab, hubungi Mamu melalui WhatsApp.', 'Within 7 days of buying UntungLab, email admin@digitalsambal.space or reply to your receipt, and we refund you in full. For JualanLab, reach Mamu on WhatsApp.')}
  ${faq('Perlukah internet?', 'Do I need internet?', 'UntungLab berfungsi tanpa internet selepas dipasang. JualanLab boleh menjual tanpa internet dan menghantar jualan bila talian kembali.', 'UntungLab works without internet once installed. JualanLab can sell without internet and sends sales when the connection is back.')}
 </div></section>
 ${FOOTER}`;
@@ -357,24 +321,71 @@ export function signInPage(p: { lang: Lang; cfg: HubConfig; app?: string | null;
 
 // ---------- account ----------
 
-export function accountPage(p: { lang: Lang; account: Account; products: Product[]; complimentary: boolean; entitlements: Entitlement[]; orders: Order[]; cfg: HubConfig }): string {
+export function accountPage(p: {
+  lang: Lang;
+  account: Account;
+  products: Product[];
+  complimentary: boolean;
+  entitlements: Entitlement[];
+  orders: Order[];
+  cfg: HubConfig;
+  jlEntitlement: Entitlement | null;
+  pendingClaim: RenewalClaim | null;
+  reference: string;
+}): string {
   const ul = p.entitlements.find((e) => e.product === 'untunglab' && !e.revokedAt);
   const has = (x: Product) => p.products.includes(x);
   const row = (id: Product, name: string, ownedText: string, extra: string, open: string, buy: string) =>
     `<div class="own">${APP_ICON[id]}<div class="t"><b>${name}</b><br>${has(id) ? `<span class="ok">${ownedText}</span>${extra}` : `<span class="muted">${L('Belum dimiliki', 'Not owned yet')}</span>`}</div>${has(id) ? open : buy}</div>`;
   const ulExtra = ul?.ulCode ? `<br><span class="muted small">${L('Kod lesen', 'Licence code')}:</span> <span class="code">${esc(ul.ulCode)}</span>` : '';
   const orders = p.orders.filter((o) => o.status === 'paid');
-  // Bought UntungLab under another email? The licence code adds it to this account, for the owner price (A-13).
-  const claim = has('untunglab')
+  // Bought UntungLab under another email? The licence code adds it to this account (DECISIONS A-13).
+  const claimUl = has('untunglab')
     ? ''
-    : `<form class="claim" id="claim"><p class="small" style="margin:0 0 8px"><b>${L('Sudah beli UntungLab dengan emel lain?', 'Bought UntungLab with another email?')}</b> ${L('Masukkan kod lesen anda untuk tambah UntungLab ke akaun ini dan dapat harga pemilik JualanLab.', 'Enter your licence code to add UntungLab to this account and get the JualanLab owner price.')}</p><div class="notify"><input id="ulcode" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="UL-XXXX-XXXX-XXXX" aria-label="Kod lesen UntungLab" maxlength="24"><button class="btn sm" type="submit" id="claimbtn">${L('Tambah', 'Add')}</button></div><p class="msg small" id="cm" role="alert"></p></form>`;
+    : `<form class="claim" id="claim"><p class="small" style="margin:0 0 8px"><b>${L('Sudah beli UntungLab dengan emel lain?', 'Bought UntungLab with another email?')}</b> ${L('Masukkan kod lesen anda untuk tambah UntungLab ke akaun ini.', 'Enter your licence code to add UntungLab to this account.')}</p><div class="notify"><input id="ulcode" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="UL-XXXX-XXXX-XXXX" aria-label="Kod lesen UntungLab" maxlength="24"><button class="btn sm" type="submit" id="claimbtn">${L('Tambah', 'Add')}</button></div><p class="msg small" id="cm" role="alert"></p></form>`;
+
+  // ---------- JualanLab subscription status + bank-transfer claim (Mamu, 17 Dec 2026) ----------
+  const jl = p.jlEntitlement;
+  const forLife = !!jl && jl.expiresAt === null;
+  const until = jl?.expiresAt ? esc(jl.expiresAt.slice(0, 10)) : null;
+  const expired = !!jl?.expiresAt && new Date(jl.expiresAt).getTime() < Date.now();
+  let jlStatus: string;
+  if (forLife) {
+    jlStatus = `<span class="ok">${L('Milik anda, selamanya', 'Yours, for life')}</span>`;
+  } else if (until && !expired) {
+    jlStatus = `<span class="ok">${L('Melanggan hingga', 'Subscribed until')} ${until}</span>`;
+  } else if (until && expired) {
+    jlStatus = `<span class="muted">${L('Langganan tamat pada', 'Subscription ended on')} ${until}</span>`;
+  } else {
+    jlStatus = `<span class="muted">${L('Belum melanggan', 'Not subscribed yet')}</span>`;
+  }
+  const sub = p.cfg.subscription;
+  const waText = encodeURIComponent(`Resit bayaran JualanLab, akaun ${p.account.email}, kod rujukan ${p.reference}`);
+  const waHref = `https://wa.me/${esc(sub.whatsapp)}?text=${waText}`;
+  const bankDetails = `<div class="claim" style="margin-top:10px"><p class="small" style="margin:0 0 6px"><b>${L('Pindahan bank', 'Bank transfer')}</b></p>
+   <p class="small" style="margin:0"><span class="muted">${L('Bank', 'Bank')}:</span> ${esc(sub.bankName)}<br><span class="muted">${L('No. akaun', 'Account no.')}:</span> <span class="code" style="font-size:1rem;padding:4px 8px">${esc(sub.bankAccountNo)}</span><br><span class="muted">${L('Nama', 'Name')}:</span> ${esc(sub.bankAccountName)}<br><span class="muted">${L('Kod rujukan anda', 'Your reference code')}:</span> <span class="code" style="font-size:1rem;padding:4px 8px">${esc(p.reference)}</span></p>
+   <p class="small muted" style="margin:8px 0 0">${L('Sertakan kod rujukan dalam catatan pindahan, kemudian hantar resit kepada Mamu melalui WhatsApp.', 'Include the reference code in the transfer note, then send the receipt to Mamu over WhatsApp.')}</p>
+   <a class="btn sm" style="margin-top:10px" href="${waHref}" target="_blank" rel="noopener">${L('Hantar resit di WhatsApp', 'Send receipt on WhatsApp')}</a></div>`;
+  let jlAction: string;
+  if (forLife) {
+    jlAction = '';
+  } else if (p.pendingClaim) {
+    const amt = rm(p.pendingClaim.amountSen);
+    jlAction = `<p class="small" style="margin:10px 0 0"><span class="pill soon">${L('Menunggu pengesahan', 'Awaiting confirmation')}</span> ${L(`Tuntutan ${amt} sedang disemak oleh Mamu.`, `Your ${amt} claim is being checked by Mamu.`)}</p>${bankDetails}`;
+  } else {
+    jlAction = `${bankDetails}<form id="sub" style="margin-top:10px"><label for="period">${L('Tempoh langganan', 'Subscription period')}</label>
+    <select id="period"><option value="year">${L('Setahun', 'Yearly')} — ${rm(p.cfg.prices.jualanlab.yearSen)}</option><option value="quarter">${L('Suku tahun', 'Quarterly')} — ${rm(p.cfg.prices.jualanlab.quarterSen)}</option></select>
+    <button class="btn sm" type="submit" style="margin-top:10px" id="subbtn">${L('Saya dah bayar', "I've paid")}</button><p class="msg small" id="sm" role="alert"></p></form>`;
+  }
+
   const body = `${topBar(p.account)}<div class="narrow">
  <div class="card">
   <h2 style="margin-top:0">${L('Akaun saya', 'My account')}</h2>
   <p class="muted">${esc(p.account.email)}${p.complimentary ? ` · <span class="ok">${L('Akaun pemilik', 'Owner account')}</span>` : ''}</p>
   ${row('untunglab', 'UntungLab', L('Dimiliki', 'Owned'), ulExtra, `<a class="btn sm" href="${esc(p.cfg.apps.untunglab.url)}">${L('Buka', 'Open')}</a>`, `<a class="btn sm light" href="/beli?item=untunglab">${L('Beli', 'Buy')}</a>`)}
-  ${claim}
-  ${row('jualanlab', 'JualanLab', L('POS penuh', 'Full POS'), p.cfg.onSale.jualanlab ? '' : `<br><span class="muted small">${L('Dibuka pada hari pelancaran, Ahad 25 Oktober 2026', 'Opens on launch day, Sunday 25 October 2026')}</span>`, p.cfg.onSale.jualanlab ? `<a class="btn sm" href="${esc(p.cfg.apps.jualanlab.url)}">${L('Buka', 'Open')}</a>` : `<span class="pill soon">${L('25 Okt', '25 Oct')}</span>`, p.cfg.onSale.jualanlab || (has('untunglab') && p.cfg.onSale.combo) ? `<a class="btn sm light" href="/beli?item=jualanlab">${L('Beli', 'Buy')}</a>` : `<span class="pill soon">${L('25 Okt', '25 Oct')}</span>`)}
+  ${claimUl}
+  <div class="own" id="langganan"><a href="${esc(p.cfg.apps.jualanlab.url)}">${APP_ICON.jualanlab}</a><div class="t"><b>JualanLab</b><br>${jlStatus}</div><a class="btn sm" href="${esc(p.cfg.apps.jualanlab.url)}">${L('Buka', 'Open')}</a></div>
+  ${jlAction}
  </div>
  ${orders.length ? `<div class="card" style="margin-top:14px"><h3 style="margin-top:0">${L('Pembelian', 'Purchases')}</h3>${orders.map((o) => `<p class="small"><b>${L(...ITEM_NAME[o.item])}</b> · ${rm(o.amountSen)} · ${esc((o.paidAt ?? o.createdAt).slice(0, 10))}<br><span class="muted">${L('No. pesanan', 'Order no.')} ${esc(o.id)}</span></p>`).join('')}</div>` : ''}
  <div style="text-align:center;margin-top:18px"><button class="btn light" type="button" id="logout">${L('Log keluar', 'Sign out')}</button></div>
@@ -391,9 +402,7 @@ export function checkoutPage(p: { lang: Lang; account: Account; item: Item; offe
     const why =
       p.offer === 'owned'
         ? L('Aplikasi ini sudah ada dalam akaun anda.', 'This is already on your account.')
-        : p.offer === 'owns_one'
-          ? L('Anda sudah memiliki satu aplikasi. Beli yang satu lagi pada harga pemilik.', 'You already own one app. Buy the other at the owner price.')
-          : L('Belum boleh dibeli. Cuba sebentar lagi.', 'Not on sale yet. Please check back soon.');
+        : L('Belum boleh dibeli. Cuba sebentar lagi.', 'Not on sale yet. Please check back soon.');
     inner = `<h2 style="margin-top:0">${name}</h2><p>${why}</p><a class="btn" href="/akaun">${L('Akaun saya', 'My account')}</a> <a class="btn light" href="/#harga">${L('Harga', 'Prices')}</a>`;
   } else {
     const o = p.offer;
@@ -415,7 +424,7 @@ export function donePage(p: { lang: Lang; orderId: string; cfg: HubConfig }): st
  <p class="muted" id="dt">${L('Ini biasanya beberapa saat sahaja. Jangan tutup halaman ini.', 'This usually takes a few seconds. Keep this page open.')}</p>
  <div id="ul" hidden><p class="muted small">${L('Kod lesen UntungLab anda (juga dihantar melalui emel)', 'Your UntungLab licence code (also sent by email)')}:</p><p class="code" id="ulcode"></p></div>
  <div id="open" hidden style="display:flex;flex-direction:column;gap:10px;margin-top:14px">
-  ${p.cfg.onSale.jualanlab ? `<a class="btn" id="o-jualanlab" href="${esc(p.cfg.apps.jualanlab.url)}" hidden>${L('Buka JualanLab', 'Open JualanLab')}</a>` : `<p class="note" id="o-jualanlab" hidden>${L('JualanLab dibuka pada hari pelancaran, Ahad 25 Oktober 2026. Kami akan emel anda.', 'JualanLab opens on launch day, Sunday 25 October 2026. We will email you.')}</p>`}
+  <a class="btn" id="o-jualanlab" href="${esc(p.cfg.apps.jualanlab.url)}" hidden>${L('Buka JualanLab', 'Open JualanLab')}</a>
   <a class="btn" id="o-untunglab" href="${esc(p.cfg.apps.untunglab.url)}" hidden>${L('Buka UntungLab', 'Open UntungLab')}</a>
   <a class="btn light" href="/akaun">${L('Akaun saya', 'My account')}</a>
  </div>
@@ -479,7 +488,11 @@ document.addEventListener('DOMContentLoaded',function(){
   if(q('claim'))q('claim').onsubmit=function(e){e.preventDefault();var m=q('cm');m.textContent='';q('claimbtn').disabled=true;
    post('/api/untunglab/claim',{code:q('ulcode').value}).then(function(j){q('claimbtn').disabled=false;
     if(j._s===200){location.reload();return;}
-    m.textContent=j.error==='bad_code'?T('Semak kod: contoh UL-ABCD-EFGH-JKMN.','Check the code: for example UL-ABCD-EFGH-JKMN.'):j.error==='code_not_found'?T('Kod ini tiada atau tidak aktif. Semak dalam emel pembelian UntungLab anda.','This code does not exist or is not active. Check your UntungLab purchase email.'):j.error==='code_taken'?T('Kod ini sudah ditambah pada akaun smeLab lain. Emel admin@digitalsambal.space jika ini salah.','This code is already on another smeLab account. Email admin@digitalsambal.space if that is wrong.'):j.error==='too_many_requests'?T('Terlalu banyak cubaan. Cuba sebentar lagi.','Too many tries. Please wait a little.'):j.error==='already_owned'||j.error==='already_yours'?T('Akaun ini sudah ada UntungLab.','This account already has UntungLab.'):T('Tidak dapat semak kod sekarang. Cuba lagi sebentar.','Could not check the code right now. Try again shortly.');});};}
+    m.textContent=j.error==='bad_code'?T('Semak kod: contoh UL-ABCD-EFGH-JKMN.','Check the code: for example UL-ABCD-EFGH-JKMN.'):j.error==='code_not_found'?T('Kod ini tiada atau tidak aktif. Semak dalam emel pembelian UntungLab anda.','This code does not exist or is not active. Check your UntungLab purchase email.'):j.error==='code_taken'?T('Kod ini sudah ditambah pada akaun smeLab lain. Emel admin@digitalsambal.space jika ini salah.','This code is already on another smeLab account. Email admin@digitalsambal.space if that is wrong.'):j.error==='too_many_requests'?T('Terlalu banyak cubaan. Cuba sebentar lagi.','Too many tries. Please wait a little.'):j.error==='already_owned'||j.error==='already_yours'?T('Akaun ini sudah ada UntungLab.','This account already has UntungLab.'):T('Tidak dapat semak kod sekarang. Cuba lagi sebentar.','Could not check the code right now. Try again shortly.');});};
+  if(q('sub'))q('sub').onsubmit=function(e){e.preventDefault();var m=q('sm');m.textContent='';q('subbtn').disabled=true;
+   post('/api/subscribe/claim',{period:q('period').value}).then(function(j){q('subbtn').disabled=false;
+    if(j._s===200){location.reload();return;}
+    m.textContent=j.error==='bad_period'?T('Pilih tempoh langganan.','Pick a subscription period.'):j.error==='already_permanent'?T('Akaun ini sudah ada JualanLab selamanya.','This account already has JualanLab for life.'):j.error==='claim_pending'?T('Anda sudah ada tuntutan yang sedang disemak.','You already have a claim being checked.'):j.error==='too_many_requests'?T('Terlalu banyak cubaan. Cuba sebentar lagi.','Too many tries. Please wait a little.'):T('Tidak dapat hantar sekarang. Cuba lagi sebentar.','Could not submit right now. Try again shortly.');});};}
  if(page==='checkout'&&q('pay')){var pm=q('m');q('pay').addEventListener('submit',function(ev){ev.preventDefault();pm.textContent='';q('paybtn').disabled=true;
   post('/api/checkout',{item:b.dataset.item,name:q('n').value,phone:q('p').value}).then(function(j){
    if(j._s===200&&j.payUrl){location.href=j.payUrl;return;}q('paybtn').disabled=false;

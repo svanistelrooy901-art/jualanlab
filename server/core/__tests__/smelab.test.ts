@@ -91,7 +91,7 @@ describe('sign in with the smeLab account', () => {
     await signInAs({ id: 'sm-2', email: 'beli@example.com' });
     await w.call('POST', '/api/shop', { name: 'Kedai Beli' });
     sm.owns.set('sm-2', ['untunglab', 'jualanlab']);
-    expect((await w.call('GET', '/api/billing')).body).toMatchObject({ plan: 'pos', buyUrl: `${SMELAB}/beli?item=jualanlab` });
+    expect((await w.call('GET', '/api/billing')).body).toMatchObject({ plan: 'pos', buyUrl: `${SMELAB}/akaun#langganan` });
     sm.owns.set('sm-2', ['untunglab']);
     expect((await w.call('GET', '/api/me')).body.shop.plan).toBe('free');
   });

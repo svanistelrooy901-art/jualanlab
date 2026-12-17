@@ -1,6 +1,6 @@
 /** The smeLab account service's store on D1 (SQLite). Tests run this same SQL on node:sqlite. */
 import type { D1Database } from '../../core/d1';
-import type { Account, AppId, Entitlement, HubStats, HubStore, Item, LoginCode, Order, Product } from './ports';
+import type { Account, AppId, Entitlement, HubStats, HubStore, Item, LoginCode, Order, Product, RenewalClaim } from './ports';
 
 type Row = Record<string, unknown>;
 
@@ -76,18 +76,14 @@ export class SqlHubStore implements HubStore {
     return r ? { accountId: r.account_id as string, app: r.app as string, redirectUri: r.redirect_uri as string, expiresAt: r.expires_at as string } : null;
   }
 
-  async kedaiAccess(accountId: string) {
-    const r = await this.db.prepare('SELECT until, source FROM kedai_access WHERE account_id = ?').bind(accountId).first<Row>();
-    return r ? { until: (r.until as string | null) ?? null, source: r.source as string } : null;
-  }
   async listEntitlements(accountId: string) {
     const r = await this.db.prepare('SELECT * FROM entitlements WHERE account_id = ? ORDER BY created_at').bind(accountId).all<Row>();
     return (r.results ?? []).map(entitlementRow);
   }
   async addEntitlement(e: Entitlement) {
     try {
-      await this.db.prepare(`INSERT INTO entitlements (id, account_id, product, source, order_id, ul_code, created_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-        .bind(e.id, e.accountId, e.product, e.source, e.orderId, e.ulCode, e.createdAt, e.revokedAt).run();
+      await this.db.prepare(`INSERT INTO entitlements (id, account_id, product, source, order_id, ul_code, created_at, revoked_at, expires_at, reminded_for) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(e.id, e.accountId, e.product, e.source, e.orderId, e.ulCode, e.createdAt, e.revokedAt, e.expiresAt, e.remindedFor).run();
       return true;
     } catch {
       // Already owned (one live entitlement per product, enforced by the database).
@@ -100,6 +96,38 @@ export class SqlHubStore implements HubStore {
   }
   async setEntitlementUlCode(id: string, ulCode: string) {
     await this.db.prepare('UPDATE entitlements SET ul_code = ? WHERE id = ?').bind(ulCode, id).run();
+  }
+  async setEntitlementExpiry(id: string, expiresAt: string | null) {
+    // Clears reminded_for too: a new paid-through date means any past reminder no longer applies to it.
+    await this.db.prepare('UPDATE entitlements SET expires_at = ?, reminded_for = NULL WHERE id = ?').bind(expiresAt, id).run();
+  }
+  async setEntitlementReminded(id: string, expiresAt: string) {
+    await this.db.prepare('UPDATE entitlements SET reminded_for = ? WHERE id = ?').bind(expiresAt, id).run();
+  }
+  async listExpiringSubscriptions() {
+    const r = await this.db.prepare("SELECT * FROM entitlements WHERE product = 'jualanlab' AND revoked_at IS NULL AND expires_at IS NOT NULL").all<Row>();
+    return (r.results ?? []).map(entitlementRow);
+  }
+
+  async createClaim(c: RenewalClaim) {
+    await this.db.prepare('INSERT INTO renewal_claims (id, account_id, period, amount_sen, status, created_at, resolved_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(c.id, c.accountId, c.period, c.amountSen, c.status, c.createdAt, c.resolvedAt).run();
+  }
+  async getClaim(id: string) {
+    const r = await this.db.prepare('SELECT * FROM renewal_claims WHERE id = ?').bind(id).first<Row>();
+    return r ? claimRow(r) : null;
+  }
+  async listClaimsForAccount(accountId: string) {
+    const r = await this.db.prepare('SELECT * FROM renewal_claims WHERE account_id = ? ORDER BY created_at DESC').bind(accountId).all<Row>();
+    return (r.results ?? []).map(claimRow);
+  }
+  async listPendingClaims(limit: number) {
+    const r = await this.db.prepare("SELECT * FROM renewal_claims WHERE status = 'pending' ORDER BY created_at LIMIT ?").bind(limit).all<Row>();
+    return (r.results ?? []).map(claimRow);
+  }
+  async resolveClaim(id: string, status: 'approved' | 'rejected', at: string) {
+    const r = await this.db.prepare("UPDATE renewal_claims SET status = ?, resolved_at = ? WHERE id = ? AND status = 'pending'").bind(status, at, id).run();
+    return (r.meta?.changes ?? 0) > 0;
   }
 
   async createOrder(o: Order) {
@@ -132,20 +160,24 @@ export class SqlHubStore implements HubStore {
     await this.db.prepare('INSERT OR IGNORE INTO waitlist (email, app, created_at) VALUES (?, ?, ?)').bind(email, app, at).run();
   }
 
-  async adminStats(recent: number): Promise<HubStats> {
+  async adminStats(recent: number, now: string): Promise<HubStats> {
     const n = async (sql: string) => Number((await this.db.prepare(sql).first<Row>())?.n ?? 0);
     const o = await this.db
       .prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(status = 'paid'), 0) AS paid, COALESCE(SUM(CASE WHEN status = 'paid' THEN amount_sen ELSE 0 END), 0) AS revenue,
         COALESCE(SUM(status = 'paid' AND item = 'untunglab'), 0) AS ul, COALESCE(SUM(status = 'paid' AND item = 'jualanlab'), 0) AS jl, COALESCE(SUM(status = 'paid' AND item = 'combo'), 0) AS combo FROM orders`)
       .first<Row>();
+    // "Active" jualanlab counts only subscriptions still paid-through (or for life), not ones that lapsed.
     const ent = await this.db
-      .prepare(`SELECT COALESCE(SUM(revoked_at IS NULL AND product = 'untunglab'), 0) AS ul, COALESCE(SUM(revoked_at IS NULL AND product = 'jualanlab'), 0) AS jl, COALESCE(SUM(revoked_at IS NOT NULL), 0) AS revoked FROM entitlements`)
-      .first<Row>();
+      .prepare(`SELECT COALESCE(SUM(revoked_at IS NULL AND product = 'untunglab'), 0) AS ul,
+        COALESCE(SUM(revoked_at IS NULL AND product = 'jualanlab' AND (expires_at IS NULL OR expires_at > ?)), 0) AS jl,
+        COALESCE(SUM(revoked_at IS NOT NULL), 0) AS revoked FROM entitlements`)
+      .bind(now).first<Row>();
     const wl = await this.db.prepare('SELECT app, COUNT(*) AS n FROM waitlist GROUP BY app').all<Row>();
     const waitlist = { promolab: 0, kiralab: 0, jualanlab: 0 };
     for (const r of wl.results ?? []) if (r.app === 'promolab' || r.app === 'kiralab' || r.app === 'jualanlab') waitlist[r.app] = Number(r.n);
     const src = await this.db.prepare("SELECT source, COUNT(*) AS orders, COALESCE(SUM(status = 'paid'), 0) AS paid FROM orders GROUP BY source ORDER BY orders DESC, source LIMIT 30").all<Row>();
     const recentRows = await this.db.prepare('SELECT * FROM orders ORDER BY created_at DESC, rowid DESC LIMIT ?').bind(recent).all<Row>();
+    const pendingClaims = await this.listPendingClaims(50);
     const total = Number(o?.total ?? 0);
     const paid = Number(o?.paid ?? 0);
     return {
@@ -157,6 +189,7 @@ export class SqlHubStore implements HubStore {
       revoked: Number(ent?.revoked ?? 0),
       waitlist,
       bySource: (src.results ?? []).map((r) => ({ source: (r.source as string | null) ?? null, orders: Number(r.orders), paid: Number(r.paid) })),
+      pendingClaims,
       recent: (recentRows.results ?? []).map((r) => {
         const x = orderRow(r);
         return { id: x.id, name: x.name, email: x.email, item: x.item, priceKind: x.priceKind, amountSen: x.amountSen, status: x.status, createdAt: x.createdAt, paidAt: x.paidAt, ulCode: x.ulCode, source: x.source ?? null };
@@ -196,6 +229,14 @@ function entitlementRow(r: Row): Entitlement {
   return {
     id: r.id as string, accountId: r.account_id as string, product: r.product as Product, source: r.source as Entitlement['source'],
     orderId: (r.order_id as string | null) ?? null, ulCode: (r.ul_code as string | null) ?? null, createdAt: r.created_at as string, revokedAt: (r.revoked_at as string | null) ?? null,
+    expiresAt: (r.expires_at as string | null) ?? null, remindedFor: (r.reminded_for as string | null) ?? null,
+  };
+}
+
+function claimRow(r: Row): RenewalClaim {
+  return {
+    id: r.id as string, accountId: r.account_id as string, period: r.period as RenewalClaim['period'], amountSen: Number(r.amount_sen),
+    status: r.status as RenewalClaim['status'], createdAt: r.created_at as string, resolvedAt: (r.resolved_at as string | null) ?? null,
   };
 }
 

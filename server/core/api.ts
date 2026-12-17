@@ -1061,7 +1061,8 @@ export function createHandler(d: Deps) {
           plan: shop.plan ?? 'free', planSince: shop.planSince ?? null, freeItemLimit: FREE_ITEM_LIMIT,
           trialEndsAt: shop.trialEndsAt ?? null, onTrial: onTrial(shop, iso()), kedai: kedaiState(shop),
           activeItems: await d.store.countActiveItems(shop.id),
-          buyUrl: d.config.smelab ? `${d.config.smelab.url}/beli?item=jualanlab` : null,
+          // JualanLab is a subscription now (Mamu, 17 Dec 2026): paid by bank transfer on the smeLab account page, not through checkout.
+          buyUrl: d.config.smelab ? `${d.config.smelab.url}/akaun#langganan` : null,
           pricesUrl: d.config.smelab ? `${d.config.smelab.url}/#harga` : null,
         });
       },
