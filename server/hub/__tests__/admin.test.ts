@@ -170,6 +170,8 @@ describe('JualanLab subscription claims (SUB-01, SUB-10): list, approve, reject,
     expect((await w.call('POST', '/api/subscribe/claim', { period: 'quarter' })).status).toBe(200);
     const pending = (await w.admin('claims')).body.claims;
     expect(pending.map((c: any) => c.period).sort()).toEqual(['quarter', 'year']);
+    expect(pending.map((c: any) => c.email).sort()).toEqual(['a@example.com', 'b@example.com']);
+    expect(pending.every((c: any) => /^JL-[0-9A-Z]{8}$/.test(c.reference))).toBe(true);
     expect((await w.admin('stats')).body.pendingClaims).toHaveLength(2);
 
     const aClaim = pending.find((c: any) => c.period === 'year');
