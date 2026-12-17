@@ -32,11 +32,11 @@ UNTUNGLAB_EARLY_SLOTS = "15"
 # JualanLab subscription (Mamu, 17 Dec 2026): paid by bank transfer, no payment gateway. Fill in Mamu's own details below.
 JUALANLAB_SUB_YEAR_SEN = "9900"
 JUALANLAB_SUB_QUARTER_SEN = "2970"
-SUB_BANK_NAME = "0000"                                # placeholder (Mamu will fill in the real value)
-SUB_BANK_ACCOUNT_NO = "0000"                          # placeholder (Mamu will fill in the real value)
-SUB_BANK_ACCOUNT_NAME = "0000"                        # placeholder (Mamu will fill in the real value)
-SUB_WHATSAPP = "0000"                                 # placeholder; digits only, country code, no +, e.g. 60123456789
-SUB_CLAIM_NOTIFY_EMAIL = "0000"                       # placeholder; where Mamu is emailed about a new renewal claim
+SUB_BANK_NAME = "AFFIN BANK"
+SUB_BANK_ACCOUNT_NO = "0000"                          # placeholder; Mamu will fill this in himself on GitHub
+SUB_BANK_ACCOUNT_NAME = "MOHD SAFWAN BIN BUKHARI"
+SUB_WHATSAPP = "60107081346"                          # digits only, country code, no +
+SUB_CLAIM_NOTIFY_EMAIL = "digitalsambal20@gmail.com"
 # ToyyibPay: same account as UntungLab; smeLab's own category (Mamu, 15 Oct). JualanLab no longer sells through it.
 TOYYIB_BASE_URL = "https://toyyibpay.com"
 TOYYIB_CATEGORY = "3x368dnb"
