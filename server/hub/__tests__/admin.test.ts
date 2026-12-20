@@ -189,6 +189,26 @@ describe('JualanLab subscription claims (SUB-01, SUB-10): list, approve, reject,
     expect((await w.admin('resolveClaim', { claimId: 'nope' })).status).toBe(404);
   });
 
+  it('two concurrent approvals of the same claim grant the subscription only once (no double-extend race)', async () => {
+    const w = await world();
+    await w.signIn('a@example.com');
+    expect((await w.call('POST', '/api/subscribe/claim', { period: 'year' })).status).toBe(200);
+    const claim = (await w.admin('claims')).body.claims[0];
+
+    const [r1, r2] = await Promise.all([
+      w.admin('resolveClaim', { claimId: claim.id, approve: true }),
+      w.admin('resolveClaim', { claimId: claim.id, approve: true }),
+    ]);
+    const statuses = [r1.status, r2.status].sort();
+    expect(statuses).toEqual([200, 409]); // exactly one of the two actually approves it
+
+    // The subscription was granted exactly once: its paid-through date is one year out, not two.
+    const id = (await w.store.getAccountByEmail('a@example.com'))!.id;
+    const jl = (await w.store.listEntitlements(id)).find((e) => e.product === 'jualanlab' && !e.revokedAt)!;
+    const oneYearOut = new Date(Date.parse('2026-10-20T02:00:00.000Z') + 365 * 86400_000).toISOString();
+    expect(jl.expiresAt).toBe(oneYearOut);
+  });
+
   it('grants a subscription from now, and a second grant extends it from its own paid-through date, not from now', async () => {
     const w = await world();
     await w.signIn('a@example.com');
