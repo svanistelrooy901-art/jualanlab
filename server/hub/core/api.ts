@@ -499,8 +499,8 @@ export function createHub(d: HubDeps) {
           const claim = await d.store.getClaim(str(b.claimId));
           if (!claim) throw new HttpError(404, 'not_found');
           const approve = b.approve === true;
-          if (approve) await grantSubscription(claim.accountId, claim.period);
           if (!(await d.store.resolveClaim(claim.id, approve ? 'approved' : 'rejected', iso()))) throw new HttpError(409, 'already_resolved');
+          if (approve) await grantSubscription(claim.accountId, claim.period);
           return reply(200, { ok: true });
         }
         case 'grant': {

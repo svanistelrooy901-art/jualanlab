@@ -360,7 +360,7 @@ export function accountPage(p: {
     jlStatus = `<span class="muted">${L('Belum melanggan', 'Not subscribed yet')}</span>`;
   }
   const sub = p.cfg.subscription;
-  const waText = encodeURIComponent(`Resit bayaran JualanLab, akaun ${p.account.email}, kod rujukan ${p.reference}`);
+  const waText = encodeURIComponent(`Resit bayaran JualanLab, akaun ${esc(p.account.email)}, kod rujukan ${esc(p.reference)}`);
   const waHref = `https://wa.me/${esc(sub.whatsapp)}?text=${waText}`;
   const bankDetails = `<div class="claim" style="margin-top:10px"><p class="small" style="margin:0 0 6px"><b>${L('Pindahan bank', 'Bank transfer')}</b></p>
    <p class="small" style="margin:0"><span class="muted">${L('Bank', 'Bank')}:</span> ${esc(sub.bankName)}<br><span class="muted">${L('No. akaun', 'Account no.')}:</span> <span class="code" style="font-size:1rem;padding:4px 8px">${esc(sub.bankAccountNo)}</span><br><span class="muted">${L('Nama', 'Name')}:</span> ${esc(sub.bankAccountName)}<br><span class="muted">${L('Kod rujukan anda', 'Your reference code')}:</span> <span class="code" style="font-size:1rem;padding:4px 8px">${esc(p.reference)}</span></p>
